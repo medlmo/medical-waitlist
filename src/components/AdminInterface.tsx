@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Shield, Plus, Trash2, LogOut, RefreshCw, Users, X, Check, Eye, EyeOff, Copy, Stethoscope, FolderKanban, AlertTriangle, QrCode } from 'lucide-react';
+import { Shield, Plus, Trash2, LogOut, RefreshCw, Users, X, Check, Eye, EyeOff, Copy, Stethoscope, FolderKanban, AlertTriangle, QrCode, Pencil, KeyRound } from 'lucide-react';
 import { adminApi, type MedecinWithStats } from '../api/admin';
 import { getApiErrorMessage } from '../api/http';
 import QRCodeModal from './QRCodeModal';
@@ -522,10 +522,10 @@ export default function AdminInterface() {
                             </button>
                           )}
                           <button onClick={() => setEditTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="Modifier">
-                            <span className="text-xs font-medium px-1">Editer</span>
+                            <Pencil className="w-4 h-4" />
                           </button>
                           <button onClick={() => setResetTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="Nouveau mot de passe">
-                            <span className="text-xs font-medium px-1">MDP</span>
+                            <KeyRound className="w-4 h-4" />
                           </button>
                           <button onClick={() => setDeleteTarget(m)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-100 rounded-lg transition-all shadow-sm hover:shadow" title="Supprimer">
                             <Trash2 className="w-4 h-4" />
