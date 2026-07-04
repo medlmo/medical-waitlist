@@ -28,10 +28,10 @@ const initDB = async () => {
       CREATE TABLE IF NOT EXISTS patients (
         id SERIAL PRIMARY KEY,
         medecin_id INTEGER REFERENCES medecins(id) ON DELETE CASCADE,
-        nom VARCHAR(100) NOT NULL,
-        prenom VARCHAR(100) NOT NULL,
+        nom TEXT NOT NULL,
+        prenom TEXT NOT NULL,
         age INTEGER,
-        telephone VARCHAR(20) NOT NULL,
+        telephone TEXT NOT NULL,
         motif VARCHAR(50) NOT NULL,
         code VARCHAR(10) NOT NULL,
         statut VARCHAR(20) DEFAULT 'en_attente',
@@ -40,6 +40,16 @@ const initDB = async () => {
         heure_fin TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
+    `);
+
+    await pool.query(`
+      ALTER TABLE patients ALTER COLUMN nom TYPE TEXT;
+    `);
+    await pool.query(`
+      ALTER TABLE patients ALTER COLUMN prenom TYPE TEXT;
+    `);
+    await pool.query(`
+      ALTER TABLE patients ALTER COLUMN telephone TYPE TEXT;
     `);
 
     await pool.query(`
