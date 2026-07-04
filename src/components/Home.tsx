@@ -1,57 +1,66 @@
 import { Link } from 'react-router-dom';
-import { UserRound, Users, ExternalLink } from 'lucide-react';
+import { Users, Activity, Building, ChevronRight, Stethoscope } from 'lucide-react';
 
 export default function Home() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 flex items-center justify-center">
-      <div className="container mx-auto px-4 max-w-4xl">
-        <div className="text-center mb-12">
-          <h1 className="text-5xl font-bold text-slate-800 mb-4">🏥 File d'attente Médicale</h1>
-          <p className="text-xl text-slate-600">Système de gestion de file d'attente pour cabinet médical</p>
+    <div className="min-h-[100dvh] bg-stone-50 flex items-center justify-center font-sans selection:bg-teal-100 selection:text-teal-900">
+      <div className="container mx-auto px-4 max-w-5xl py-12">
+        <div className="text-center mb-16 space-y-5">
+          <div className="mx-auto w-16 h-16 bg-teal-50 text-teal-700 rounded-2xl flex items-center justify-center mb-6 shadow-sm border border-teal-100/50">
+            <Activity className="w-8 h-8" />
+          </div>
+          <h1 className="text-4xl md:text-5xl font-bold text-stone-800 tracking-tight">
+            File d'attente Médicale
+          </h1>
+          <p className="text-lg md:text-xl text-stone-500 max-w-2xl mx-auto leading-relaxed">
+            Un système de gestion de salle d'attente conçu pour apporter sérénité à vos patients et fluidité à votre cabinet.
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div className="bg-white rounded-2xl shadow-xl p-8 flex flex-col">
-            <div className="flex flex-col items-center text-center flex-1">
-              <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center mb-6">
-                <UserRound className="w-10 h-10 text-blue-600" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 max-w-4xl mx-auto">
+          <div className="group bg-white rounded-2xl border border-stone-200 p-8 flex flex-col hover:border-teal-200 hover:shadow-lg hover:shadow-stone-200/50 transition-all duration-300">
+            <div className="flex flex-col flex-1">
+              <div className="w-12 h-12 bg-stone-100 text-stone-600 rounded-xl flex items-center justify-center mb-6 group-hover:bg-teal-50 group-hover:text-teal-600 transition-colors">
+                <Stethoscope className="w-6 h-6" />
               </div>
-              <h2 className="text-2xl font-bold text-slate-800 mb-3">Espace Médecin</h2>
-              <p className="text-slate-600 mb-2">
-                Créez votre compte, gérez votre file d'attente et suivez les consultations en temps réel.
+              <h2 className="text-2xl font-semibold text-stone-800 mb-3 tracking-tight">Professionnels de santé</h2>
+              <p className="text-stone-500 mb-8 leading-relaxed flex-1">
+                Gérez votre file d'attente, coordonnez-vous avec le secrétariat et suivez vos consultations en temps réel dans un espace sécurisé.
               </p>
             </div>
             <Link
               to="/medecin"
-              className="mt-6 inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
+              className="inline-flex items-center justify-between bg-stone-900 hover:bg-stone-800 text-white font-medium py-3.5 px-5 rounded-xl transition-all shadow-sm"
             >
-              <ExternalLink className="w-4 h-4" />
-              Accéder à mon espace
+              <span>Accéder à l'espace</span>
+              <ChevronRight className="w-4 h-4 text-stone-400 group-hover:translate-x-1 transition-transform" />
             </Link>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-xl p-8 flex flex-col">
-            <div className="flex flex-col items-center text-center flex-1">
-              <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mb-6">
-                <Users className="w-10 h-10 text-emerald-600" />
+          <div className="group bg-white rounded-2xl border border-stone-200 p-8 flex flex-col hover:border-teal-200 hover:shadow-lg hover:shadow-stone-200/50 transition-all duration-300">
+            <div className="flex flex-col flex-1">
+              <div className="w-12 h-12 bg-stone-100 text-stone-600 rounded-xl flex items-center justify-center mb-6 group-hover:bg-teal-50 group-hover:text-teal-600 transition-colors">
+                <Users className="w-6 h-6" />
               </div>
-              <h2 className="text-2xl font-bold text-slate-800 mb-3">Espace Patient</h2>
-              <p className="text-slate-600 mb-4">
-                Suivez votre position dans la file d'attente grâce au lien partagé par votre médecin.
+              <h2 className="text-2xl font-semibold text-stone-800 mb-3 tracking-tight">Espace Patient</h2>
+              <p className="text-stone-500 mb-6 leading-relaxed">
+                Suivez votre position dans la file d'attente en temps réel depuis votre smartphone, pour une attente plus sereine.
               </p>
-              <div className="w-full bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800">
-                <p className="font-semibold mb-1">Comment accéder ?</p>
-                <p>Utilisez le lien unique communiqué par votre médecin ou la secrétaire à votre arrivée.</p>
+              <div className="mt-auto w-full bg-stone-50 border border-stone-100 rounded-xl p-5 text-sm text-stone-600">
+                <p className="font-medium text-stone-800 mb-2 flex items-center gap-2">
+                  <Building className="w-4 h-4 text-stone-400" /> Modalités d'accès
+                </p>
+                <p className="leading-relaxed">Scannez le QR code ou utilisez le lien unique communiqué par le secrétariat à votre arrivée au cabinet.</p>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-12 text-center text-slate-500 text-sm">
+        <div className="mt-16 text-center text-stone-400 text-sm flex flex-col items-center gap-3">
           <p>© {new Date().getFullYear()} File d'attente Médicale</p>
-          <a href="/admin" className="mt-2 inline-block text-xs text-slate-400 hover:text-slate-600 transition-colors underline underline-offset-2">
-            Accès administrateur
-          </a>
+          <Link to="/admin" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-200/50 transition-colors">
+            Accès administration
+          </Link>
         </div>
       </div>
     </div>

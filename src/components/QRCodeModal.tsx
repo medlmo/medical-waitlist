@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { X, Download, Printer } from 'lucide-react';
+import { X, Download, Printer, Link2 } from 'lucide-react';
 
 interface QRCodeModalProps {
   url: string;
@@ -47,11 +47,11 @@ export default function QRCodeModal({ url, title, subtitle, onClose }: QRCodeMod
         <head>
           <title>QR Code - ${title}</title>
           <style>
-            body { margin: 0; display: flex; align-items: center; justify-content: center; min-height: 100vh; font-family: sans-serif; }
-            .card { text-align: center; padding: 40px; border: 2px solid #e2e8f0; border-radius: 16px; max-width: 400px; }
-            h2 { margin: 0 0 4px; font-size: 20px; color: #1e293b; }
-            p { margin: 0 0 24px; font-size: 14px; color: #64748b; }
-            .url { margin-top: 20px; font-size: 11px; color: #94a3b8; word-break: break-all; }
+            body { margin: 0; display: flex; align-items: center; justify-content: center; min-height: 100vh; font-family: system-ui, sans-serif; }
+            .card { text-align: center; padding: 40px; border: 1px solid #e7e5e4; border-radius: 16px; max-width: 400px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05); }
+            h2 { margin: 0 0 4px; font-size: 20px; color: #1c1917; font-weight: 600; }
+            p { margin: 0 0 24px; font-size: 14px; color: #78716c; }
+            .url { margin-top: 20px; font-size: 12px; color: #a8a29e; word-break: break-all; }
             svg { display: block; margin: 0 auto; }
           </style>
         </head>
@@ -70,43 +70,49 @@ export default function QRCodeModal({ url, title, subtitle, onClose }: QRCodeMod
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 backdrop-blur-sm px-4 p-4 animate-in fade-in duration-200" onClick={onClose}>
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-sm overflow-hidden flex flex-col animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-stone-100">
           <div>
-            <h3 className="text-lg font-bold text-slate-800">{title}</h3>
-            {subtitle && <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>}
+            <h3 className="text-lg font-semibold text-stone-800">{title}</h3>
+            {subtitle && <p className="text-sm text-stone-500 mt-0.5">{subtitle}</p>}
           </div>
-          <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors">
-            <X className="w-5 h-5 text-slate-500" />
+          <button onClick={onClose} className="p-2 text-stone-400 hover:text-stone-700 hover:bg-stone-100 rounded-xl transition-colors">
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div ref={printRef} className="flex justify-center mb-4 p-4 bg-white rounded-xl border border-slate-100">
-          <QRCodeSVG
-            value={url}
-            size={220}
-            level="H"
-            includeMargin
-          />
-        </div>
+        <div className="p-6 flex flex-col items-center">
+          <div ref={printRef} className="flex justify-center p-4 bg-white rounded-2xl border border-stone-100 shadow-sm mb-6">
+            <QRCodeSVG
+              value={url}
+              size={200}
+              level="H"
+              includeMargin
+              fgColor="#1c1917"
+            />
+          </div>
 
-        <div className="bg-slate-50 rounded-lg px-3 py-2 mb-5">
-          <p className="text-xs text-slate-500 font-medium mb-0.5">Lien</p>
-          <p className="text-xs text-slate-700 font-mono break-all">{url}</p>
-        </div>
+          <div className="w-full bg-stone-50 border border-stone-200/60 rounded-xl px-4 py-3 mb-6 flex items-start gap-3">
+            <Link2 className="w-4 h-4 text-stone-400 mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-stone-500 font-medium mb-0.5">Lien d'accès patient</p>
+              <p className="text-xs text-stone-700 font-mono break-all leading-relaxed">{url}</p>
+            </div>
+          </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <button onClick={handleDownload}
-            className="flex items-center justify-center gap-2 py-2.5 border border-slate-300 rounded-xl text-slate-700 font-medium hover:bg-slate-50 transition-colors text-sm">
-            <Download className="w-4 h-4" />
-            Télécharger
-          </button>
-          <button onClick={handlePrint}
-            className="flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors text-sm">
-            <Printer className="w-4 h-4" />
-            Imprimer
-          </button>
+          <div className="grid grid-cols-2 gap-3 w-full">
+            <button onClick={handleDownload}
+              className="flex items-center justify-center gap-2 py-2.5 border border-stone-200 bg-white rounded-xl text-stone-700 font-medium hover:bg-stone-50 hover:border-stone-300 transition-all text-sm shadow-sm">
+              <Download className="w-4 h-4" />
+              Télécharger
+            </button>
+            <button onClick={handlePrint}
+              className="flex items-center justify-center gap-2 py-2.5 bg-stone-900 hover:bg-stone-800 text-white rounded-xl font-medium transition-all text-sm shadow-sm">
+              <Printer className="w-4 h-4" />
+              Imprimer
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { Clock, AlertCircle, CheckCircle, Users, RefreshCw } from 'lucide-react';
+import { Clock, AlertCircle, CheckCircle2, Users, RefreshCw, Smartphone, MapPin, Shield } from 'lucide-react';
 import { getApiErrorMessage } from '../api/http';
 import { patientsApi, type VerificationResult } from '../api/patients';
 
@@ -53,7 +53,7 @@ export default function PatientInterface() {
       setCountdown(180);
     } catch (err) {
       if (!silent) {
-        setError(getApiErrorMessage(err, 'Patient non trouvé. Vérifiez votre code et numéro de téléphone.'));
+        setError(getApiErrorMessage(err, 'Dossier introuvable. Veuillez vérifier vos informations.'));
         setCheckResult(null);
       }
     } finally {
@@ -97,7 +97,7 @@ export default function PatientInterface() {
       setCountdown(180);
       saveSession(cabinet_code!, code, telephone);
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Patient non trouvé. Vérifiez votre code et numéro de téléphone.'));
+      setError(getApiErrorMessage(err, 'Dossier introuvable. Veuillez vérifier vos informations.'));
       setCheckResult(null);
     } finally {
       setLoading(false);
@@ -131,14 +131,14 @@ export default function PatientInterface() {
 
   if (!cabinet_code) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-50 to-teal-100 flex items-center justify-center px-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full text-center">
-          <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <AlertCircle className="w-8 h-8 text-amber-500" />
+      <div className="min-h-[100dvh] bg-stone-50 flex items-center justify-center px-4 font-sans">
+        <div className="bg-white border border-stone-200 rounded-2xl shadow-sm p-8 max-w-sm w-full text-center">
+          <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-5">
+            <AlertCircle className="w-8 h-8 text-stone-400" />
           </div>
-          <h2 className="text-xl font-bold text-slate-800 mb-2">Lien invalide</h2>
-          <p className="text-slate-600">
-            Veuillez utiliser le lien fourni par votre cabinet médical pour accéder à votre file d'attente.
+          <h2 className="text-xl font-semibold text-stone-800 mb-2">Lien introuvable</h2>
+          <p className="text-stone-500 text-sm leading-relaxed">
+            Veuillez utiliser le lien ou le QR code fourni par le secrétariat médical pour accéder à votre suivi.
           </p>
         </div>
       </div>
@@ -147,10 +147,10 @@ export default function PatientInterface() {
 
   if (autoLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-50 to-teal-100 flex items-center justify-center px-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full text-center">
-          <RefreshCw className="w-10 h-10 text-emerald-500 animate-spin mx-auto mb-4" />
-          <p className="text-slate-600 font-medium">Récupération de votre position...</p>
+      <div className="min-h-[100dvh] bg-stone-50 flex items-center justify-center px-4 font-sans">
+        <div className="flex flex-col items-center gap-4">
+          <RefreshCw className="w-8 h-8 text-teal-600 animate-spin" />
+          <p className="text-stone-500 font-medium text-sm">Chargement de votre dossier...</p>
         </div>
       </div>
     );
@@ -161,137 +161,174 @@ export default function PatientInterface() {
     const { patient, position } = checkResult;
 
     if (patient.statut === 'en_consultation') {
-      return { icon: <CheckCircle className="w-16 h-16 text-green-500" />, title: "C'est votre tour !", message: "Vous êtes actuellement en consultation.", color: "green" };
+      return { 
+        icon: <CheckCircle2 className="w-12 h-12 text-teal-600" />, 
+        bg: "bg-teal-50 border-teal-100",
+        title: "C'est votre tour", 
+        message: "Votre consultation est en cours. Rendez-vous en salle." 
+      };
     }
     if (patient.statut === 'termine') {
-      return { icon: <CheckCircle className="w-16 h-16 text-slate-500" />, title: "Consultation terminée", message: "Votre consultation est terminée. Merci de votre visite !", color: "slate" };
+      return { 
+        icon: <CheckCircle2 className="w-12 h-12 text-stone-400" />, 
+        bg: "bg-stone-50 border-stone-200",
+        title: "Consultation terminée", 
+        message: "Merci de votre visite au cabinet aujourd'hui." 
+      };
     }
     if (patient.statut === 'annule') {
-      return { icon: <AlertCircle className="w-16 h-16 text-red-500" />, title: "Rendez-vous annulé", message: "Votre rendez-vous a été annulé. Veuillez reprendre un rendez-vous.", color: "red" };
+      return { 
+        icon: <AlertCircle className="w-12 h-12 text-stone-500" />, 
+        bg: "bg-stone-50 border-stone-200",
+        title: "Rendez-vous annulé", 
+        message: "Ce rendez-vous a été annulé par le secrétariat." 
+      };
     }
     if (position === 0) {
-      return { icon: <Users className="w-16 h-16 text-amber-500" />, title: "Vous êtes le prochain !", message: "Préparez-vous, vous allez être appelé très bientôt.", color: "amber" };
+      return { 
+        icon: <Users className="w-12 h-12 text-stone-800" />, 
+        bg: "bg-white border-stone-200 shadow-sm",
+        title: "Vous êtes le prochain", 
+        message: "Le médecin va vous appeler d'un instant à l'autre." 
+      };
     }
-    return { icon: <Clock className="w-16 h-16 text-blue-500" />, title: "En attente", message: `Il reste ${position} patient${position > 1 ? 's' : ''} avant vous.`, color: "blue" };
+    return { 
+      icon: <Clock className="w-12 h-12 text-stone-600" />, 
+      bg: "bg-white border-stone-200 shadow-sm",
+      title: "En attente", 
+      message: `Encore ${position} personne${position > 1 ? 's' : ''} avant vous.` 
+    };
   };
 
   const status = getStatusMessage();
   const isActive = checkResult && checkResult.patient.statut !== 'termine' && checkResult.patient.statut !== 'annule';
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-50 to-teal-100">
-      <div className="container mx-auto px-4 py-8 max-w-md">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-slate-800 mb-1">📱 Suivi File d'attente</h1>
-          {checkResult?.cabinet && (
-            <p className="text-emerald-700 font-medium">{checkResult.cabinet.nom_cabinet}</p>
-          )}
-          {!checkResult && (
-            <p className="text-slate-600 mt-1">Suivez votre position en temps réel</p>
+    <div className="min-h-[100dvh] bg-stone-50 font-sans selection:bg-teal-100 selection:text-teal-900 pb-12 flex flex-col">
+      <div className="container mx-auto px-4 py-8 md:py-12 max-w-md flex-1 flex flex-col">
+        <div className="text-center mb-10">
+          <div className="inline-flex items-center justify-center w-12 h-12 bg-white border border-stone-200 rounded-xl mb-4 shadow-sm">
+            <Smartphone className="w-6 h-6 text-stone-800" />
+          </div>
+          <h1 className="text-2xl font-bold text-stone-800 tracking-tight mb-1">Suivi Patient</h1>
+          {checkResult?.cabinet ? (
+            <p className="text-stone-500 font-medium flex items-center justify-center gap-1.5 text-sm">
+              <MapPin className="w-3.5 h-3.5" />
+              {checkResult.cabinet.nom_cabinet}
+            </p>
+          ) : (
+            <p className="text-stone-500 text-sm">Consultez l'avancement de la file</p>
           )}
         </div>
 
         {!checkResult && (
-          <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
-            <form onSubmit={handleCheck} className="space-y-4">
+          <div className="bg-white rounded-3xl border border-stone-200 shadow-sm p-6 mb-8 animate-in slide-in-from-bottom-4 duration-500">
+            <form onSubmit={handleCheck} className="space-y-5">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Votre code à 4 chiffres</label>
+                <label className="block text-sm font-medium text-stone-700 mb-2">Code personnel (4 chiffres)</label>
                 <input
                   type="text"
                   maxLength={4}
                   required
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  className="w-full px-4 py-3 text-center text-2xl tracking-widest border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                  placeholder="1234"
+                  className="w-full px-4 py-3.5 text-center text-3xl font-medium tracking-[0.5em] text-stone-800 bg-stone-50 border border-stone-200 rounded-xl focus:ring-2 focus:ring-stone-900 focus:border-stone-900 focus:bg-white outline-none transition-all placeholder:text-stone-300"
+                  placeholder="••••"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Votre numéro de téléphone</label>
+                <label className="block text-sm font-medium text-stone-700 mb-2">Numéro de téléphone</label>
                 <input
                   type="tel"
                   required
                   value={telephone}
                   onChange={(e) => setTelephone(e.target.value)}
-                  className="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-                  placeholder="06 12 34 56 78"
+                  className="w-full px-4 py-3.5 text-lg font-medium text-stone-800 bg-stone-50 border border-stone-200 rounded-xl focus:ring-2 focus:ring-stone-900 focus:border-stone-900 focus:bg-white outline-none transition-all placeholder:text-stone-400"
+                  placeholder="06 00 00 00 00"
                 />
               </div>
               {error && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">{error}</div>
+                <div className="p-3.5 bg-red-50 border border-red-100 rounded-xl text-red-700 text-sm flex items-start gap-2">
+                  <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                  <p>{error}</p>
+                </div>
               )}
               <button
                 type="submit"
                 disabled={loading || code.length !== 4}
-                className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white py-3 rounded-lg font-semibold hover:from-emerald-600 hover:to-teal-600 transition-all shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full bg-stone-900 text-white py-4 rounded-xl font-medium transition-all shadow-sm hover:bg-stone-800 disabled:opacity-50 disabled:cursor-not-allowed text-lg mt-2"
               >
-                {loading ? 'Vérification...' : 'Vérifier ma position'}
+                {loading ? 'Recherche en cours...' : 'Accéder à mon dossier'}
               </button>
             </form>
           </div>
         )}
 
         {checkResult && status && (
-          <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
-            <div className="text-center mb-6">
-              <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-slate-100 mb-4">
+          <div className="animate-in zoom-in-95 duration-500 flex-1 flex flex-col">
+            <div className={`rounded-3xl border ${status.bg} p-8 mb-6 text-center transition-colors duration-500`}>
+              <div className="flex justify-center mb-5">
                 {status.icon}
               </div>
-              <h2 className="text-2xl font-bold text-slate-800 mb-2">{status.title}</h2>
-              <p className="text-slate-600">{status.message}</p>
+              <h2 className="text-2xl font-bold text-stone-800 mb-2 tracking-tight">{status.title}</h2>
+              <p className="text-stone-600 leading-relaxed max-w-[250px] mx-auto">{status.message}</p>
             </div>
 
             {checkResult.patient.statut === 'en_attente' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-slate-50 rounded-xl p-4 text-center">
-                    <div className="text-3xl font-bold text-slate-800">{checkResult.patientsDevant}</div>
-                    <div className="text-sm text-slate-600">patient(s) devant</div>
+              <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm mb-6 space-y-6">
+                <div className="grid grid-cols-2 gap-4 divide-x divide-stone-100">
+                  <div className="text-center px-2">
+                    <div className="text-4xl font-bold text-stone-800 tracking-tight">{checkResult.patientsDevant}</div>
+                    <div className="text-sm font-medium text-stone-500 mt-1">devant vous</div>
                   </div>
-                  <div className="bg-slate-50 rounded-xl p-4 text-center">
-                    <div className="text-3xl font-bold text-slate-800">~{checkResult.tempsAttente}</div>
-                    <div className="text-sm text-slate-600">minutes d'attente</div>
+                  <div className="text-center px-2">
+                    <div className="text-4xl font-bold text-stone-800 tracking-tight">~{checkResult.tempsAttente}</div>
+                    <div className="text-sm font-medium text-stone-500 mt-1">minutes estimées</div>
                   </div>
                 </div>
-                <div className="p-4 bg-amber-50 rounded-xl border border-amber-100">
-                  <p className="text-sm text-amber-800 text-center">
-                    💡 <strong>Conseil :</strong> Restez à proximité du cabinet. Vous serez appelé par votre nom.
+                
+                <div className="bg-stone-50 rounded-2xl p-4 flex gap-3 border border-stone-100 items-start">
+                  <div className="text-stone-400 mt-0.5">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm text-stone-600 leading-relaxed">
+                    Merci de rester à proximité de la salle d'attente. Le médecin vous appellera par votre nom.
                   </p>
                 </div>
               </div>
             )}
 
-            {isActive && (
-              <div className="mt-4 flex items-center justify-between text-xs text-slate-400 border-t border-slate-100 pt-3">
-                <span className="flex items-center gap-1">
-                  <RefreshCw className="w-3 h-3 animate-spin" style={{ animationDuration: '3s' }} />
-                  Actualisation dans {countdown}s
-                </span>
-                {lastRefresh && (
-                  <span>
-                    Dernière mise à jour : {lastRefresh.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                  </span>
-                )}
-              </div>
-            )}
+            <div className="mt-auto pt-6">
+              {isActive && (
+                <div className="flex flex-col items-center gap-1.5 mb-6">
+                  <div className="flex items-center justify-center gap-2 text-xs font-medium text-stone-400 bg-stone-100/50 py-2 px-4 rounded-full w-fit border border-stone-200/50">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" style={{ animationDuration: '3s' }} />
+                    <span>Mise à jour auto dans {countdown}s</span>
+                  </div>
+                  {lastRefresh && (
+                    <span className="text-[11px] text-stone-400">
+                      Dernière mise à jour : {lastRefresh.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    </span>
+                  )}
+                </div>
+              )}
 
-            <button
-              onClick={handleReset}
-              className="w-full mt-6 py-3 border-2 border-slate-300 text-slate-600 rounded-lg font-semibold hover:bg-slate-50 transition-all"
-            >
-              Vérifier un autre code
-            </button>
+              <button
+                onClick={handleReset}
+                className="w-full py-3.5 border border-stone-200 text-stone-600 bg-white rounded-xl font-medium hover:bg-stone-50 hover:text-stone-900 transition-all text-sm shadow-sm"
+              >
+                Vérifier un autre dossier
+              </button>
+            </div>
           </div>
         )}
 
-        <div className="bg-white/50 backdrop-blur rounded-xl p-4 text-sm text-slate-600">
-          <h3 className="font-semibold text-slate-800 mb-2">Comment ça marche ?</h3>
-          <ol className="space-y-2 list-decimal list-inside">
-            <li>Saisissez le code à 4 chiffres reçu à l'accueil</li>
-            <li>Entrez votre numéro de téléphone</li>
-            <li>Suivez votre position en temps réel</li>
-          </ol>
-        </div>
+        {!checkResult && (
+          <div className="mt-auto pt-8 text-center text-stone-400 text-xs flex items-center justify-center gap-2">
+            <Shield className="w-3 h-3" />
+            <span>Service sécurisé • Espace Patient</span>
+          </div>
+        )}
       </div>
     </div>
   );
