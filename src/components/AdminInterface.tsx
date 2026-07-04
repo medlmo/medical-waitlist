@@ -516,11 +516,9 @@ export default function AdminInterface() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          {m.role === 'medecin' && (
-                            <button onClick={() => setQrTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="QR Code Patient">
-                              <QrCode className="w-4 h-4" />
-                            </button>
-                          )}
+                          <button onClick={() => setQrTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="QR Code Patient">
+                            <QrCode className="w-4 h-4" />
+                          </button>
                           <button onClick={() => setEditTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="Modifier">
                             <Pencil className="w-4 h-4" />
                           </button>
