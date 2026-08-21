@@ -1,0 +1,389 @@
+Voici un plan d'action consolidé qui fusionne les deux analyses, en gardant l'ordre de priorisation par risque métier de la première analyse, tout en intégrant les vulnérabilités techniques critiques que j'avais identifiées.
+🎯 Principe directeur
+Sécurité d'abord, intégrité des données ensuite, expérience utilisateur en dernier.
+L'ordre de travail suit strictement : Backend/DB → Sécurité → Règles métier → Tests → Performance → Temps réel → Frontend
+PHASE 0 — Préparation (1-2 jours)
+P0.0 Audit immédiat du code
+Action	Détail	Livrable
+Vérifier le contenu de backend/validation/index.js	Le fichier n'a pas pu être récupéré — c'est un point aveugle critique	Rapport de validation
+Scanner toutes les concaténations SQL	Rechercher ${...} dans les requêtes préparées	Liste des injections potentielles
+Inventorier tous les endpoints publics	/patients/verifier, /auth/*, /admin/login	Matrice d'exposition
+PHASE 1 — SÉCURITÉ CRITIQUE (Semaine 1-2)
+🔴 P1.1 Corriger l'injection SQL dans updatePatientStatus
+Priorité : P0 — Exploitable maintenant
+// AVANT (dangereux) :
+const result = await pool.query(
+UPDATE patients p SET ${setClause} FROM medecins m WHERE p.medecin_id = m.id AND p.id = $2 AND m.cabinet_code = $3 RETURNING p.*,
+[statut, id, cabinetCode]
+);
+// APRÈS (sécurisé) :
+const statusConfig = {
+'en_consultation': { set: 'statut = $1, heure_appel = CURRENT_TIMESTAMP' },
+'termine': { set: 'statut = $1, heure_fin = CURRENT_TIMESTAMP' },
+'annule': { set: 'statut = $1, heure_fin = CURRENT_TIMESTAMP' },
+'en_attente': { set: 'statut = $1, heure_appel = NULL' },
+};
+const config = statusConfig[statut];
+if (!config) throw new AppError('Statut invalide', 400);
+const result = await pool.query(
+UPDATE patients p SET ${config.set} FROM medecins m WHERE p.medecin_id = m.id AND p.id = $2 AND m.cabinet_code = $3 RETURNING p.*,
+[statut, id, cabinetCode]
+);
+Vérification : Aucune autre concaténation SQL dynamique dans le projet.
+🔴 P1.2 Sécuriser la vérification du patient
+Priorité : P0 — Porte d'entrée publique la plus exposée
+Étape	Action	Implémentation
+1	Passer le code à 6-8 chiffres aléatoires	crypto.randomInt(100000, 999999)
+2	Normaliser le téléphone	Supprimer tout sauf chiffres, comparer les 8 derniers
+3	Rate limiting strict	5 tentatives / 15 min par IP + par téléphone
+4	Session opaque	Serveur génère un session_token (UUID), stocké en DB avec expiration 4h
+5	Anti-énumération	Retourner le même message d'erreur (404) que le succès (200) avec délai constant
+// Nouveau flux :
+POST /patients/verifier
+→ code (6 chiffres) + téléphone + cabinet_code
+→ Si OK : génère session_token → renvoie { session_token, expires_in: 14400 }
+→ Frontend stocke session_token (pas code+téléphone)
+GET /patients/position
+→ Header: Authorization: Bearer <session_token>
+→ Backend vérifie token + retourne position
+----
+🔴 P1.3 Garantir l'isolation absolue entre cabinets
+Priorité : P0 — Fuite de données = scandale RGPD
+Test	Endpoint	Attendu
+Médecin A tente /dashboard	GET /api/dashboard	Données cabinet A uniquement
+Médecin A tente PATCH /patients/:id/statut avec ID patient B	PATCH /api/patients/42/statut	404 (pas 403)
+Assitante A tente /patients avec cabinet_code B	POST /api/patients	Ignoré, utilise le cabinet du JWT
+Admin liste les médecins	GET /api/admin/medecins	Ne voit pas les données patients
+Implémentation :
+// Middleware de vérification renforcé dans requireDoctor :
+// - Vérifier que req.cabinetCode === le cabinetCode de la ressource demandée
+// - Pour toute requête avec :id, vérifier que le patient appartient au cabinet
+Tests automatisés obligatoires :
+// Test d'intégration :
+describe('Isolation multi-cabinet', () => {
+const cabinetA = createCabinet();
+const cabinetB = createCabinet();
+const patientA = createPatient(cabinetA);
+const tokenB = login(cabinetB.doctor);
+test('Médecin B ne voit pas patient A', async () => {
+const res = await request(app)
+.get(/api/patients/${patientA.id})
+.set('Cookie', doctor_token=${tokenB});
+expect(res.status).toBe(404); // Pas 403 (ne pas révéler l'existence)
+});
+});
+----
+🔴 P1.4 Machine d'état des patients (backend)
+Priorité : P0 — Intégrité du workflow médical
+// patientService.js — transitions autorisées
+const ALLOWED_TRANSITIONS = {
+'en_attente': ['en_consultation', 'annule'],
+'en_consultation': ['termine', 'annule', 'en_attente'], // remettre en attente autorisé
+'termine': [], // terminal
+'annule': [], // terminal
+};
+const updateStatus = async (id, rawStatut, cabinetCode) => {
+const { statut: newStatut } = validate(schemas.updateStatut, { statut: rawStatut });
+// Récupérer le statut actuel
+const current = await repository.findById(id, cabinetCode);
+if (!current) throw new AppError('Patient non trouvé', 404);
+const allowed = ALLOWED_TRANSITIONS[current.statut];
+if (!allowed.includes(newStatut)) {
+throw new AppError(
+Transition invalide : ${current.statut} → ${newStatut},
+409
+);
+}
+return repository.updatePatientStatus(id, newStatut, cabinetCode);
+};
+Contrainte DB :
+ALTER TABLE patients ADD CONSTRAINT chk_statut_transition
+CHECK (statut IN ('en_attente', 'en_consultation', 'termine', 'annule'));
+----
+🔴 P1.5 Supprimer ON DELETE CASCADE sur les patients
+Priorité : P0 — Protection contre la suppression massive
+Étape	Action	SQL
+1	Ajouter deleted_at sur medecins	ALTER TABLE medecins ADD COLUMN deleted_at TIMESTAMP;
+2	Remplacer la suppression par soft delete	UPDATE medecins SET deleted_at = NOW() WHERE id = $1
+3	Modifier toutes les requêtes pour filtrer	WHERE deleted_at IS NULL
+4	Supprimer le CASCADE sur patients.medecin_id	ON DELETE SET NULL ou RESTRICT
+5	Ajouter une tâche de purge différée	Anonymiser les patients après 30 jours
+-- Nouvelle contrainte :
+ALTER TABLE patients DROP CONSTRAINT patients_medecin_id_fkey;
+ALTER TABLE patients ADD CONSTRAINT patients_medecin_id_fkey
+FOREIGN KEY (medecin_id) REFERENCES medecins(id) ON DELETE RESTRICT;
+----
+🔴 P1.6 Tests de concurrence sur "Appeler le suivant"
+Priorité : P0 — Appeler 2× le même patient = chaos
+// Test de charge avec 10 assistants simultanés
+describe('Concurrence appel patient', () => {
+test('10 assistants appellent en même temps', async () => {
+const promises = Array(10).fill().map(() =>
+request(app).post('/api/patients/appeler-suivant').set('Cookie', token)
+);
+const results = await Promise.all(promises);
+// Vérifier qu'aucun patient n'est appelé 2 fois
+const calledPatientIds = results
+  .filter(r => r.status === 200)
+  .map(r => r.body.patient.id);
+
+const uniqueIds = new Set(calledPatientIds);
+expect(uniqueIds.size).toBe(calledPatientIds.length);
+
+});
+});
+Vérification du verrou : Confirmer que pg_advisory_xact_lock + FOR UPDATE SKIP LOCKED fonctionnent correctement sous charge.
+PHASE 2 — AUTHENTIFICATION & SESSIONS (Semaine 3)
+🟠 P2.1 Rotation des refresh tokens
+Priorité : P1
+// Nouveau flux :
+// 1. RT1 utilisé → révoqué immédiatement
+// 2. RT2 généré et renvoyé
+// 3. Si RT1 est réutilisé → détection de vol → révoquer toutes les sessions
+const refreshAccessToken = async (rawRefreshToken) => {
+const stored = await refreshRepo.findByToken(rawRefreshToken);
+if (!stored) {
+// Token inconnu ou déjà révoqué → possible vol
+await audit.log('REFRESH_TOKEN_REUSE_DETECTED', { token_hash: hash(rawRefreshToken) });
+throw new AppError('Session compromise. Déconnectez-vous et reconnectez-vous.', 401);
+}
+await refreshRepo.revokeByToken(rawRefreshToken); // RT1 révoqué
+const newRefreshToken = crypto.randomBytes(48).toString('hex');
+await refreshRepo.create(stored.medecin_id, newRefreshToken, newExpiresAt);
+const accessToken = jwt.sign({...}, JWT_SECRET(), { expiresIn: '15m' });
+return { accessToken, refreshToken: newRefreshToken };
+};
+----
+🟠 P2.2 Redis pour le rate limiting
+Priorité : P1 — Obligatoire pour le multi-instance
+// Remplacer Map() par Redis
+const RedisStore = require('rate-limit-redis');
+const redis = require('redis');
+const limiter = rateLimit({
+store: new RedisStore({ client: redisClient }),
+windowMs: 15 * 60 * 1000,
+max: 5,
+keyGenerator: (req) => req.ip + ':' + (req.body.email || req.body.telephone || ''),
+});
+Même chose pour le login throttle :
+// Remplacer loginThrottle.js (Map) par Redis
+const redis = require('./redis-client');
+async function recordFailure(key) {
+const multi = redis.multi();
+multi.incr(throttle:${key});
+multi.expire(throttle:${key}, 900); // 15 min
+await multi.exec();
+}
+----
+🟠 P2.3 Session patient opaque
+Priorité : P1 — Déjà couvert en P1.2
+Table patient_sessions :
+CREATE TABLE patient_sessions (
+id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+patient_id INTEGER REFERENCES patients(id),
+cabinet_code VARCHAR(10) NOT NULL,
+expires_at TIMESTAMP NOT NULL,
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+----
+PHASE 3 — INTÉGRITÉ BASE DE DONNÉES (Semaine 4)
+🟠 P3.1 Contraintes PostgreSQL
+Priorité : P1
+-- Contraintes de domaine
+ALTER TABLE medecins ADD CONSTRAINT chk_role
+CHECK (role IN ('medecin', 'assistante'));
+ALTER TABLE patients ADD CONSTRAINT chk_statut
+CHECK (statut IN ('en_attente', 'en_consultation', 'termine', 'annule'));
+-- Contrainte d'unicité composite (code + date + cabinet)
+CREATE UNIQUE INDEX idx_patients_code_date_cabinet
+ON patients(code, DATE(heure_arrivee), medecin_id);
+-- Index fonctionnel pour les requêtes DATE()
+CREATE INDEX idx_patients_heure_arrivee_date
+ON patients(DATE(heure_arrivee));
+----
+🟠 P3.2 Optimiser les requêtes DATE()
+Priorité : P1/P2
+Remplacer :
+-- AVANT (non-SARGable, index inutilisé)
+WHERE DATE(heure_arrivee) = CURRENT_DATE
+-- APRÈS (SARGable, index utilisé)
+WHERE heure_arrivee >= CURRENT_DATE
+AND heure_arrivee < CURRENT_DATE + INTERVAL '1 day'
+Nouveaux indexes :
+CREATE INDEX idx_patients_today
+ON patients(heure_arrivee)
+WHERE heure_arrivee >= CURRENT_DATE;
+----
+🟠 P3.3 Migrations structurées
+Priorité : P1/P2
+Migrer de initDB() vers un outil de migration :
+npm install knex
+npx knex init
+migrations/
+├── 001_create_medecins.js
+├── 002_create_patients.js
+├── 003_create_refresh_tokens.js
+├── 004_add_encryption.js
+├── 005_add_soft_delete.js
+├── 006_add_patient_sessions.js
+└── 007_add_constraints.js
+----
+PHASE 4 — EXPLOITATION & AUDIT (Semaine 5)
+🟡 P4.1 Professionnaliser les logs de sécurité
+Priorité : P2
+Avant	Après
+security.log (fichier local)	Centralisation (Winston + transport JSON)
+Pas de rotation	Rotation automatique (max 100MB, 7 jours)
+Pas de corrélation	request_id propagé dans tous les logs
+Données sensibles possibles	Filtrage explicite (pas de JWT, pas de mots de passe, pas de codes patients)
+// Format standardisé
+{
+"timestamp": "2026-08-21T14:30:00Z",
+"level": "security",
+"event": "PATIENT_VERIFIED",
+"request_id": "req-abc-123",
+"user_id": null,
+"cabinet_code": "ABC123",
+"ip": "192.168.1.1",
+"user_agent": "Mozilla/5.0...",
+"result": "success",
+"details": { "patient_id": 42 } // jamais de données sensibles en clair
+}
+----
+🟡 P4.2 Politique de rétention des données
+Priorité : P2
+Donnée	Rétention	Action après
+Patients actifs	J+1	Cleanup J-2 (déjà fait)
+Patients terminés	J+30	Anonymisation (nom→"Patient", téléphone→null)
+Sessions patients	4h	Suppression automatique
+Refresh tokens	7j ou révocation	Cleanup quotidien
+Logs de sécurité	1 an	Archivage compressé
+Logs d'accès	6 mois	Suppression
+🟡 P4.3 Backups & Restauration
+Priorité : P2
+•  Backup PostgreSQL automatique (pg_dump) toutes les 4h
+•  Test de restauration mensuel
+•  Chiffrement des backups avec clé différente de ENCRYPTION_KEY
+PHASE 5 — TEMPS RÉEL (Semaine 6)
+🟡 P5.1 Server-Sent Events (SSE)
+Priorité : P2 — Remplacer le polling 3 minutes
+// Backend : endpoint SSE
+app.get('/api/events', requireDoctor, (req, res) => {
+res.setHeader('Content-Type', 'text/event-stream');
+res.setHeader('Cache-Control', 'no-cache');
+res.setHeader('Connection', 'keep-alive');
+const sendUpdate = (data) => {
+res.write(data: ${JSON.stringify(data)}\n\n);
+};
+// S'abonner aux événements du cabinet
+eventEmitter.on(cabinet:${req.cabinetCode}, sendUpdate);
+req.on('close', () => {
+eventEmitter.off(cabinet:${req.cabinetCode}, sendUpdate);
+});
+});
+// Frontend : EventSource
+const evtSource = new EventSource('/api/events');
+evtSource.onmessage = (e) => {
+const data = JSON.parse(e.data);
+updateDashboard(data);
+};
+Événements émis :
+•  PATIENT_ADDED
+•  PATIENT_CALLED
+•  STATUS_CHANGED
+•  QUEUE_UPDATED
+PHASE 6 — QUALITÉ DU CODE (Semaine 7-8)
+🟡 P6.1 Refactoriser les composants React
+Priorité : P2 — Ne pas commencer avant les phases 1-5
+src/components/medecin/
+├── DashboardHeader.tsx
+├── PatientForm.tsx
+├── WaitingQueue.tsx
+├── CurrentConsultation.tsx
+├── DailyHistory.tsx
+├── StatisticsPanel.tsx
+├── DailyReport.tsx
+└── QRCodeModal.tsx
+🔵 P6.2 Typage TypeScript strict
+Priorité : P2
+// types/patient.ts
+export type PatientStatus =
+| 'en_attente'
+| 'en_consultation'
+| 'termine'
+| 'annule';
+export type PatientMotif =
+| 'premier_contact'
+| 'controle';
+export interface Patient {
+id: number;
+nom: string;
+prenom: string;
+age: number;
+telephone: string;
+motif: PatientMotif;
+code: string;
+statut: PatientStatus;
+heure_arrivee: Date;
+heure_appel: Date | null;
+heure_fin: Date | null;
+}
+🔵 P6.3 Tests automatisés — Pyramide complète
+Priorité : P2 — Commencer dès la Phase 1 pour les tests P0
+tests/
+├── unit/
+│   ├── services/
+│   │   ├── patientService.test.js
+│   │   └── medecinService.test.js
+│   └── security/
+│       ├── encryption.test.js
+│       └── loginThrottle.test.js
+├── integration/
+│   ├── auth.test.js
+│   ├── rbac.test.js
+│   ├── multi-tenant.test.js
+│   ├── patient-verification.test.js
+│   ├── queue-concurrency.test.js
+│   └── status-transitions.test.js
+└── e2e/
+└── patient-journey.test.js
+----
+📋 Matrice de suivi
+Phase	Tâche	Priorité	Durée estimée	Dépend de
+0	Audit validation & SQL	P0	1j	—
+1.1	Injection SQL fix	P0	1j	P0.0
+1.2	Vérification patient sécurisée	P0	2j	P0.0
+1.3	Isolation multi-cabinet	P0	2j	P1.2
+1.4	Machine d'état	P0	1j	—
+1.5	Soft delete médecins	P0	2j	—
+1.6	Tests concurrence	P0	1j	P1.4
+2.1	Rotation refresh tokens	P1	2j	—
+2.2	Redis rate limiting	P1	1j	—
+2.3	Session patient opaque	P1	1j	P1.2
+3.1	Contraintes PostgreSQL	P1	1j	P1.5
+3.2	Optimisation requêtes DATE()	P1	1j	—
+3.3	Migrations Knex	P1	2j	P3.1
+4.1	Logs sécurité professionnels	P2	2j	—
+4.2	Politique rétention	P2	1j	P1.5
+4.3	Backups	P2	1j	—
+5.1	SSE temps réel	P2	3j	—
+6.1	Refactor React	P2	3j	Toutes P0-P2
+6.2	Typage strict	P2	2j	—
+6.3	Tests complets	P2	5j	Toutes
+Total estimé : 7-8 semaines pour une équipe de 2 développeurs backend + 1 frontend.
+🚨 Les 5 tickets à ouvrir immédiatement
+Si vous ne pouvez commencer que par 5 choses aujourd'hui :
+Ticket	Risque	Fichier
+1	Corriger l'injection SQL dans updatePatientStatus	Exploitation directe des données	patientRepository.js
+2	Sécuriser la vérification patient (code 6-8 chiffres + session opaque)	Fuite de données patients	patientService.js, patientRepository.js
+3	Tests d'isolation multi-cabinet automatisés	Fuite RGPD	Tous les endpoints /api/*
+4	Machine d'état backend avec transitions contrôlées	Incohérence médicale	patientService.js
+5	Soft delete + suppression du CASCADE	Perte irréversible de données	db.js, medecinRepository.js
+Ce que ce plan apporte de plus
+Par rapport à l'analyse originale	Ajout
+Injection SQL non mentionnée	P1.1 — Corrigée en premier
+Pas de validation/index SQL détaillés	P3.1/P3.2 — Requêtes et contraintes
+SSE mentionné brièvement	P5.1 — Implémentation complète
+Ordre des phases	Matrice de dépendances et durées
+Tests de concurrence	Code de test concret
+Ce plan est directement actionnable : chaque tâche a un livrable, un fichier cible, et une dépendance claire. Il peut être importé tel quel dans Jira, Linear ou GitHub Projects.
