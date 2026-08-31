@@ -515,17 +515,17 @@ export default function AdminInterface() {
                         <div className="text-stone-500 text-xs mt-0.5">En attente: {m.en_attente} · En consultation: {m.en_consultation}</div>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => setQrTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="QR Code Patient">
+                        <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => setQrTarget(m)} className="p-2.5 text-teal-700 bg-teal-50 hover:text-teal-900 hover:bg-teal-100 border border-teal-200 rounded-lg transition-all shadow-sm hover:shadow" title="QR Code Patient" aria-label="QR Code Patient">
                             <QrCode className="w-4 h-4" />
                           </button>
-                          <button onClick={() => setEditTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="Modifier">
+                          <button onClick={() => setEditTarget(m)} className="p-2.5 text-stone-700 bg-stone-50 hover:text-stone-950 hover:bg-white border border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="Modifier" aria-label="Modifier">
                             <Pencil className="w-4 h-4" />
                           </button>
-                          <button onClick={() => setResetTarget(m)} className="p-2 text-stone-400 hover:text-stone-800 hover:bg-white border border-transparent hover:border-stone-200 rounded-lg transition-all shadow-sm hover:shadow" title="Nouveau mot de passe">
+                          <button onClick={() => setResetTarget(m)} className="p-2.5 text-amber-700 bg-amber-50 hover:text-amber-900 hover:bg-amber-100 border border-amber-200 rounded-lg transition-all shadow-sm hover:shadow" title="Nouveau mot de passe" aria-label="Nouveau mot de passe">
                             <KeyRound className="w-4 h-4" />
                           </button>
-                          <button onClick={() => setDeleteTarget(m)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-100 rounded-lg transition-all shadow-sm hover:shadow" title="Supprimer">
+                          <button onClick={() => setDeleteTarget(m)} className="p-2.5 text-red-700 bg-red-50 hover:text-red-900 hover:bg-red-100 border border-red-200 rounded-lg transition-all shadow-sm hover:shadow" title="Supprimer" aria-label="Supprimer">
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
