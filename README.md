@@ -58,7 +58,7 @@ Application web multi-tenant de gestion de file d'attente pour cabinets médicau
 │   ├── middleware/
 │   │   ├── auth.js               # requireDoctor — vérifie JWT, injecte cabinetCode + userRole
 │   │   └── adminAuth.js          # requireAdmin — vérifie token admin
-│   ├── cleanup.js                # Job de nettoyage automatique (2h00 chaque nuit)
+│   ├── cleanup.js                # Commande de purge pour un planificateur externe
 │   ├── db.js                     # Pool PostgreSQL + initDB()
 │   ├── errors.js                 # AppError + asyncHandler
 │   └── server.js                 # Express app, CORS, routes, static (production)
@@ -89,11 +89,21 @@ patients
 
 ## Nettoyage automatique des données
 
-Un job tourne chaque nuit à **2h00** et supprime les patients enregistrés avant la veille (J-2 et plus). Les données de J et J-1 sont conservées, ce qui laisse le temps de consulter le bilan du lendemain matin.
+La commande de purge supprime les patients de J-2 et plus selon la date de la base PostgreSQL, ainsi que les jetons de renouvellement expirés ou révoqués.
+
+Sur Replit, créer un **Scheduled Deployment** distinct du déploiement web Autoscale, avec une exécution quotidienne à **2h00** dans le fuseau horaire du cabinet.
+
+- Commande de build depuis la racine `npm --prefix backend ci --omit=dev`
+- Commande d’exécution depuis la racine `npm --prefix backend run cleanup`
+- Secret `DATABASE_URL` pointant vers la même base de production que le déploiement web
+
+Après le déploiement web qui initialise le schéma, vérifier la première exécution dans les journaux du déploiement planifié. La commande ferme la connexion PostgreSQL et renvoie un code d’erreur si une suppression échoue.
 
 ## Persistance de session patient
 
 Quand un patient vérifie sa position, ses identifiants (code + téléphone) sont sauvegardés en `sessionStorage`. À l'actualisation de la page, sa position se recharge automatiquement sans ressaisie. La session s'efface à la fermeture de l'onglet.
+
+Le patient doit saisir le numéro complet dans le même format national ou international que celui donné à l’accueil. Les séparateurs sont ignorés et les préfixes internationaux `+` et `00` sont équivalents. Le suivi continue après une annulation ou une consultation terminée pour afficher une éventuelle remise en file.
 
 ## API
 

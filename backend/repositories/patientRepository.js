@@ -1,5 +1,6 @@
 const { pool } = require('../db');
-const { encryptPatientFields, decryptPatientRow } = require('../security/encryption');
+const { decrypt, encryptPatientFields, decryptPatientRow } = require('../security/encryption');
+const { normalizePhone } = require('../phone');
 
 const CABINET_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -186,9 +187,9 @@ const updatePatientStatus = async (id, statut, cabinetCode) => {
   return decryptPatientRow(result.rows[0] || null);
 };
 
-const findPatientForVerification = async ({ code, phoneDigits, phoneSuffix, cabinetCode }) => {
+const findPatientForVerification = async ({ code, normalizedPhone, cabinetCode }) => {
   const result = await pool.query(
-    `SELECT p.* FROM patients p
+    `SELECT p.telephone, p.statut, p.heure_arrivee FROM patients p
      JOIN medecins m ON p.medecin_id = m.id
      WHERE p.code = $1
      AND m.cabinet_code = $2
@@ -197,10 +198,8 @@ const findPatientForVerification = async ({ code, phoneDigits, phoneSuffix, cabi
   );
 
   for (const row of result.rows) {
-    const patient = decryptPatientRow(row);
-    const stored = patient.telephone ? patient.telephone.replace(/\D/g, '') : '';
-    if (stored === phoneDigits || stored.endsWith(phoneSuffix)) {
-      return patient;
+    if (normalizedPhone && normalizePhone(decrypt(row.telephone)) === normalizedPhone) {
+      return { statut: row.statut, heure_arrivee: row.heure_arrivee };
     }
   }
   return null;
@@ -224,7 +223,8 @@ const getStatsForToday = async (cabinetCode) => {
     `SELECT
       COUNT(*) FILTER (WHERE p.statut = 'en_attente') as en_attente,
       COUNT(*) FILTER (WHERE p.statut = 'en_consultation') as en_consultation,
-      COUNT(*) FILTER (WHERE p.statut IN ('termine', 'annule')) as traites
+       COUNT(*) FILTER (WHERE p.statut IN ('termine', 'annule')) as traites,
+       COUNT(*) FILTER (WHERE p.statut = 'termine') as termines
      FROM patients p
      JOIN medecins m ON p.medecin_id = m.id
      WHERE m.cabinet_code = $1

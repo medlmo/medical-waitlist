@@ -10,7 +10,6 @@ const patientRoutes = require('./routes/patients');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const { errorMiddleware } = require('./errors');
-const { scheduleCleanup } = require('./cleanup');
 require('dotenv').config();
 
 const app = express();
@@ -100,7 +99,6 @@ const startServer = async () => {
     process.exit(1);
   }
   await initDB();
-  scheduleCleanup();
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Serveur demarre sur le port ${PORT}`);
   });

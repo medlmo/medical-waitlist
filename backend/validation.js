@@ -1,10 +1,11 @@
 const { z } = require('zod');
 const { AppError } = require('./errors');
+const { normalizePhone } = require('./phone');
 
 function validate(schema, data) {
   const result = schema.safeParse(data);
   if (!result.success) {
-    const message = result.error.errors.map((e) => e.message).join(', ');
+    const message = result.error.issues.map((e) => e.message).join(', ');
     throw new AppError(message, 400);
   }
   return result.data;
@@ -13,6 +14,8 @@ function validate(schema, data) {
 const stripHtml = (v) => (typeof v === 'string' ? v.replace(/<[^>]*>/g, '').trim() : v);
 
 const safeStr = (stringSchema) => z.preprocess(stripHtml, stringSchema);
+const phone = z.string({ error: 'Téléphone requis' }).trim().max(40)
+  .refine((value) => normalizePhone(value) !== null, 'Numéro de téléphone complet requis');
 
 const schemas = {
   login: z.object({
@@ -37,7 +40,7 @@ const schemas = {
       (v) => Number(v),
       z.number({ invalid_type_error: 'Age invalide' }).int('Age invalide').min(0, 'Age invalide').max(120, 'Age invalide')
     ),
-    telephone: safeStr(z.string({ required_error: 'Téléphone requis' }).min(1, 'Téléphone requis')),
+    telephone: phone,
     motif: z.preprocess(
       (v) => (typeof v === 'string' ? v.replace(/<[^>]*>/g, '').trim().toLowerCase() : v),
       z.enum(['premier_contact', 'controle'], { errorMap: () => ({ message: "Motif invalide. Valeurs acceptées : premier_contact, controle" }) })
@@ -45,8 +48,8 @@ const schemas = {
   }),
 
   verifyPatient: z.object({
-    code: z.string({ required_error: 'Code requis' }).length(4, 'Code à 4 chiffres requis'),
-    telephone: z.string({ required_error: 'Téléphone requis' }).min(1, 'Téléphone requis'),
+    code: z.string({ error: 'Code requis' }).regex(/^\d{4}$/, 'Code à 4 chiffres requis'),
+    telephone: phone,
     cabinet_code: z.string({ required_error: 'Code cabinet requis' }).min(1, 'Code cabinet requis'),
   }),
 
