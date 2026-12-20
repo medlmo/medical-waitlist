@@ -2,30 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { patientsApi, type VerificationResult } from '../api/patients';
 import { getApiErrorMessage } from '../api/http';
-
-type Details = { code: string; telephone: string };
-const key = (cabinet: string) => 'patient_session_' + cabinet;
-
-function read(cabinet: string): Details | null {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key(cabinet)) || 'null');
-    return typeof saved?.code === 'string' && typeof saved.telephone === 'string' ? saved : null;
-  } catch { return null; }
-}
-
-function remember(cabinet: string, details?: Details) {
-  try {
-    if (details) sessionStorage.setItem(key(cabinet), JSON.stringify(details));
-    else sessionStorage.removeItem(key(cabinet));
-  } catch { /* Le suivi fonctionne aussi sans stockage local. */ }
-}
-
-function retrySeconds(value: unknown) {
-  const seconds = Number(value);
-  if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
-  const date = Date.parse(String(value));
-  return Number.isFinite(date) ? Math.max(1, Math.ceil((date - Date.now()) / 1000)) : 900;
-}
+import {
+  clearPatientSession,
+  loadPatientSession,
+  savePatientSession,
+  type PatientSessionDetails,
+} from './patient/patientSession';
+import { retryAfterSeconds, usePatientRefresh } from './patient/usePatientRefresh';
 
 export function usePatientTracking(cabinet: string) {
   const [code, setCode] = useState('');
@@ -35,22 +18,24 @@ export function usePatientTracking(cabinet: string) {
   const [autoLoading, setAutoLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
-  const [countdown, setCountdown] = useState(0);
   const [limited, setLimited] = useState(false);
-  const [deadline, setDeadline] = useState(0);
   const request = useRef<AbortController | null>(null);
-  const tracking = useRef<Details | null>(null);
+  const tracking = useRef<PatientSessionDetails | null>(null);
+  const verifyRef = useRef<(details: PatientSessionDetails, automatic?: boolean) => Promise<void>>(
+    async () => undefined,
+  );
+  const { countdown, scheduleRefresh, cancelRefresh } = usePatientRefresh(() => {
+    setLimited(false);
+    if (tracking.current) void verifyRef.current(tracking.current, true);
+    else setError('');
+  });
 
-  const verify = useCallback(async (details: Details, automatic = false) => {
+  const verify = useCallback(async (details: PatientSessionDetails, automatic = false) => {
     if (!cabinet || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
-    setDeadline(0);
-    const schedule = (seconds: number) => {
-      setCountdown(seconds);
-      setDeadline(Date.now() + seconds * 1000);
-    };
+    cancelRefresh();
     try {
       const result = await patientsApi.verifyPatient(details.code, details.telephone, cabinet, controller.signal);
       if (controller.signal.aborted) return;
@@ -59,8 +44,8 @@ export function usePatientTracking(cabinet: string) {
       setError('');
       setLimited(false);
       tracking.current = details;
-      remember(cabinet, details);
-      schedule(180);
+      savePatientSession(cabinet, details);
+      scheduleRefresh(180);
     } catch (err) {
       if (controller.signal.aborted) return;
       const response = isAxiosError(err) ? err.response : undefined;
@@ -68,7 +53,7 @@ export function usePatientTracking(cabinet: string) {
       setLimited(blocked);
       if (response?.status === 404 || response?.status === 400) {
         tracking.current = null;
-        remember(cabinet);
+        clearPatientSession(cabinet);
         setCheckResult(null);
         setLastRefresh(null);
         setError(getApiErrorMessage(err, 'Dossier introuvable. Vérifiez vos informations.'));
@@ -76,8 +61,8 @@ export function usePatientTracking(cabinet: string) {
         setError(blocked ? 'Trop de tentatives. Veuillez patienter.'
           : automatic ? 'Actualisation impossible. Vérifiez votre connexion.'
           : 'Suivi indisponible. Vérifiez votre connexion et réessayez.');
-        if (blocked) schedule(retrySeconds(response?.headers?.['retry-after']));
-        else if (tracking.current) schedule(30);
+        if (blocked) scheduleRefresh(retryAfterSeconds(response?.headers?.['retry-after']));
+        else if (tracking.current) scheduleRefresh(30);
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -86,10 +71,11 @@ export function usePatientTracking(cabinet: string) {
         setAutoLoading(false);
       }
     }
-  }, [cabinet]);
+  }, [cabinet, cancelRefresh, scheduleRefresh]);
+  verifyRef.current = verify;
 
   useEffect(() => {
-    const saved = cabinet && read(cabinet);
+    const saved = cabinet && loadPatientSession(cabinet);
     if (saved) {
       setCode(saved.code);
       setTelephone(saved.telephone);
@@ -102,23 +88,8 @@ export function usePatientTracking(cabinet: string) {
     };
   }, [cabinet, verify]);
 
-  useEffect(() => {
-    if (!deadline) return;
-    const timer = window.setInterval(() => {
-      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setCountdown(left);
-      if (left > 0) return;
-      window.clearInterval(timer);
-      setDeadline(0);
-      setLimited(false);
-      if (tracking.current) void verify(tracking.current, true);
-      else setError('');
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [deadline, verify]);
-
-  function handleCheck(e: React.FormEvent) {
-    e.preventDefault();
+  function handleCheck(event: React.FormEvent) {
+    event.preventDefault();
     if (!limited) void verify({ code, telephone });
   }
 
@@ -130,13 +101,13 @@ export function usePatientTracking(cabinet: string) {
     request.current?.abort();
     request.current = null;
     tracking.current = null;
-    remember(cabinet);
+    clearPatientSession(cabinet);
     setLoading(false);
     setCheckResult(null);
     setCode('');
     setTelephone('');
     setError(limited ? 'Trop de tentatives. Veuillez patienter.' : '');
-    if (!limited) setDeadline(0);
+    if (!limited) cancelRefresh();
     setLastRefresh(null);
   }
 
