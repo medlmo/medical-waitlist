@@ -3,10 +3,14 @@ const { AppError } = require('../errors');
 const { decrypt, encryptPatientFields, decryptPatientRow } = require('../security/encryption');
 const { normalizePhone } = require('../phone');
 
-// Toutes les écritures de la file prennent le même verrou, y compris quand elle est vide.
+// Le verrou consultatif fonctionne aussi pour les anciens cabinets sans ligne dédiée.
 async function lockCabinet(client, cabinetCode) {
+  await client.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+    [cabinetCode]
+  );
   const { rows } = await client.query(
-    'SELECT cabinet_code FROM cabinets WHERE cabinet_code = $1 FOR UPDATE',
+    'SELECT id FROM medecins WHERE cabinet_code = $1 ORDER BY id LIMIT 1 FOR SHARE',
     [cabinetCode]
   );
   if (!rows.length) throw new AppError('Cabinet introuvable', 404);

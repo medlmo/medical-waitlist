@@ -40,7 +40,8 @@ async function initDB() {
         password_hash VARCHAR(255) NOT NULL,
         nom VARCHAR(100) NOT NULL,
         prenom VARCHAR(100) NOT NULL,
-        cabinet_code VARCHAR(10) NOT NULL REFERENCES cabinets(cabinet_code),
+        nom_cabinet VARCHAR(200),
+        cabinet_code VARCHAR(10) NOT NULL,
         role VARCHAR(20) DEFAULT 'assistante' NOT NULL,
         session_version INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -54,7 +55,7 @@ async function initDB() {
     await client.query(`
       CREATE TABLE IF NOT EXISTS patients (
         id SERIAL PRIMARY KEY,
-        cabinet_code VARCHAR(10) NOT NULL REFERENCES cabinets(cabinet_code),
+        cabinet_code VARCHAR(10) NOT NULL,
         medecin_id INTEGER REFERENCES medecins(id) ON DELETE SET NULL,
         nom TEXT NOT NULL,
         prenom TEXT NOT NULL,
@@ -75,30 +76,21 @@ async function initDB() {
       BEGIN
         ALTER TABLE medecins ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'assistante' NOT NULL;
         ALTER TABLE medecins DROP CONSTRAINT IF EXISTS medecins_cabinet_code_key;
-
-        -- Le nom saisi sur le compte médecin prime sur les anciennes copies des assistantes.
-        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'medecins'::regclass
-                       AND conname = 'medecins_cabinet_code_fkey') THEN
-          INSERT INTO cabinets (cabinet_code, nom_cabinet)
-          SELECT DISTINCT ON (cabinet_code) cabinet_code, nom_cabinet
-          FROM medecins ORDER BY cabinet_code, (role = 'medecin') DESC, id
-          ON CONFLICT (cabinet_code) DO NOTHING;
-          ALTER TABLE medecins ALTER COLUMN nom_cabinet DROP NOT NULL;
-          ALTER TABLE medecins ADD CONSTRAINT medecins_cabinet_code_fkey
-            FOREIGN KEY (cabinet_code) REFERENCES cabinets(cabinet_code);
-        END IF;
+        ALTER TABLE medecins ALTER COLUMN nom_cabinet DROP NOT NULL;
 
         ALTER TABLE patients ADD COLUMN IF NOT EXISTS medecin_id INTEGER;
-        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'patients'::regclass
-                       AND conname = 'patients_cabinet_code_fkey') THEN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = current_schema()
+            AND table_name = 'patients'
+            AND column_name = 'cabinet_code'
+        ) THEN
           ALTER TABLE patients ADD COLUMN IF NOT EXISTS cabinet_code VARCHAR(10);
           ALTER TABLE patients ALTER COLUMN nom TYPE TEXT,
                                ALTER COLUMN prenom TYPE TEXT,
                                ALTER COLUMN telephone TYPE TEXT;
           UPDATE patients p SET cabinet_code = m.cabinet_code
             FROM medecins m WHERE p.medecin_id = m.id AND p.cabinet_code IS NULL;
-          ALTER TABLE patients ADD CONSTRAINT patients_cabinet_code_fkey
-            FOREIGN KEY (cabinet_code) REFERENCES cabinets(cabinet_code);
 
           -- Les anciens dossiers orphelins restent isolés jusqu'à la purge.
           IF EXISTS (SELECT 1 FROM patients WHERE cabinet_code IS NULL) THEN
