@@ -19,15 +19,9 @@ const REFRESH_DAYS = 7;
 const issueAccessToken = ({ id, email, cabinet_code, role, session_version }) =>
   jwt.sign({ id, email, cabinet_code, role, session_version }, JWT_SECRET(), { expiresIn: ACCESS_EXPIRES });
 
-const generateCabinetCode = async () => {
+const generateCabinetCode = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code;
-  let exists = true;
-  while (exists) {
-    code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    exists = await repository.cabinetCodeExists(code);
-  }
-  return code;
+  return Array.from({ length: 6 }, () => chars[crypto.randomInt(chars.length)]).join('');
 };
 
 const register = async (rawPayload) => {
@@ -64,7 +58,7 @@ const register = async (rawPayload) => {
     if (attempts >= 10) throw new AppError('Impossible de générer un code cabinet unique', 500);
 
     if (userRole === 'medecin') {
-      resolvedCabinetCode = await generateCabinetCode();
+      resolvedCabinetCode = generateCabinetCode();
       resolvedNomCabinet = nom_cabinet.trim();
     }
 
@@ -83,7 +77,7 @@ const register = async (rawPayload) => {
       if (
         userRole === 'medecin' &&
         err.code === '23505' &&
-        err.constraint === 'idx_medecins_cabinet_code_medecin'
+        err.constraint === 'cabinets_pkey'
       ) {
         attempts++;
         continue;

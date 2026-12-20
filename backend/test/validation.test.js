@@ -15,3 +15,13 @@ test('Zod renvoie une erreur 400 pour un téléphone incomplet ou un code non nu
     ...request, code: 'abcd', telephone: '0600000000',
   }), { statusCode: 400 });
 });
+
+test('un âge manquant ou invalide ne devient pas zéro', () => {
+  const payload = { nom: 'Test', prenom: 'Camille', telephone: '0600000000', motif: 'controle' };
+  for (const age of [undefined, null, '', '   ', false, [], -1, 1.2, '3 ans', 121]) {
+    assert.throws(() => validate(schemas.patient, { ...payload, age }), { statusCode: 400 });
+  }
+  for (const age of [0, '0', 1, ' 45 ', 120]) {
+    assert.equal(validate(schemas.patient, { ...payload, age }).age, Number(age));
+  }
+});

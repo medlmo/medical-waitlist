@@ -37,8 +37,8 @@ const schemas = {
     nom: safeStr(z.string({ required_error: 'Nom requis' }).min(1, 'Nom requis')),
     prenom: safeStr(z.string({ required_error: 'Prénom requis' }).min(1, 'Prénom requis')),
     age: z.preprocess(
-      (v) => Number(v),
-      z.number({ invalid_type_error: 'Age invalide' }).int('Age invalide').min(0, 'Age invalide').max(120, 'Age invalide')
+      (v) => typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v,
+      z.number({ error: 'Âge requis entre 0 et 120 ans' }).int('Âge invalide').min(0, 'Âge invalide').max(120, 'Âge invalide')
     ),
     telephone: phone,
     motif: z.preprocess(
