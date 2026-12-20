@@ -1,6 +1,6 @@
 const express = require('express');
 const service = require('../services/patientService');
-const { asyncHandler, AppError } = require('../errors');
+const { asyncHandler } = require('../errors');
 const { requireDoctor } = require('../middleware/auth');
 
 const router = express.Router();
@@ -46,7 +46,7 @@ router.patch(
   requireDoctor,
   requireAssistante,
   asyncHandler(async (req, res) => {
-    const patient = await service.updateStatus(req.params.id, req.body.statut, req.cabinetCode);
+    const patient = await service.updateStatus(req.params.id, req.body?.statut, req.cabinetCode);
     res.json({ success: true, patient });
   })
 );

@@ -69,13 +69,15 @@ Application web multi-tenant de gestion de file d'attente pour cabinets médicau
 ## Base de données
 
 ```
+cabinets
+  cabinet_code (clé primaire), nom_cabinet
+
 medecins
-  id, email, password_hash, nom, prenom, nom_cabinet,
-  cabinet_code (6 caractères, partagé par médecin + assistante du même cabinet),
+  id, email, password_hash, nom, prenom, cabinet_code (FK), session_version,
   role ('medecin' | 'assistante'), created_at
 
 patients
-  id, medecin_id (FK), nom, prenom, age, telephone, motif,
+  id, cabinet_code, medecin_id (FK facultative), nom, prenom, age, telephone, motif,
   code (4 chiffres, unique par jour par cabinet), statut,
   heure_arrivee, heure_appel, heure_fin, created_at
 ```
@@ -84,8 +86,18 @@ patients
 
 - Chaque cabinet possède un `cabinet_code` unique à 6 caractères
 - Le médecin et l'assistante du même cabinet partagent le même `cabinet_code`
-- Toutes les requêtes patients sont scopées par `cabinet_code` via JOIN
+- Les comptes et les dossiers sont liés directement à `cabinets`. Supprimer un compte efface la référence `patients.medecin_id` et conserve le cabinet, sa file et son historique jusqu’à la purge habituelle des dossiers.
 - Lien patient partageable : `/patient/:cabinet_code`
+
+## Migration et gestion de la file
+
+Au démarrage, le serveur migre les comptes et les dossiers dans une transaction. Il conserve les codes des cabinets et privilégie le nom enregistré par le médecin. Les anciens dossiers sans compte identifiable restent isolés jusqu’à la purge.
+
+La file accepte une consultation active par cabinet, y compris après minuit. Si plusieurs consultations sont déjà actives lors de la migration, le dernier appel reste actif et les autres dossiers repassent en attente avec leur date d’arrivée initiale.
+
+Un dossier en attente peut être appelé ou annulé. Une consultation peut être terminée, annulée ou remise en attente. La réouverture d’un dossier terminé ou annulé passe par la remise en attente, qui efface les heures d’appel et de fin.
+
+Pour exécuter les tests PostgreSQL, définir `TEST_DATABASE_URL` sur une base de test autorisant la création de schémas et lancer `npm --prefix backend test`. Les tests créent puis suppriment leur propre schéma.
 
 ## Nettoyage automatique des données
 
