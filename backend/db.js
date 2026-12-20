@@ -41,7 +41,7 @@ async function initDB() {
         nom VARCHAR(100) NOT NULL,
         prenom VARCHAR(100) NOT NULL,
         nom_cabinet VARCHAR(200),
-        cabinet_code VARCHAR(10) NOT NULL,
+        cabinet_code VARCHAR(10) NOT NULL REFERENCES cabinets(cabinet_code),
         role VARCHAR(20) DEFAULT 'assistante' NOT NULL,
         session_version INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -55,7 +55,7 @@ async function initDB() {
     await client.query(`
       CREATE TABLE IF NOT EXISTS patients (
         id SERIAL PRIMARY KEY,
-        cabinet_code VARCHAR(10) NOT NULL,
+        cabinet_code VARCHAR(10) NOT NULL REFERENCES cabinets(cabinet_code),
         medecin_id INTEGER REFERENCES medecins(id) ON DELETE SET NULL,
         nom TEXT NOT NULL,
         prenom TEXT NOT NULL,
