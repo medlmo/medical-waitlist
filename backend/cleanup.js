@@ -1,38 +1,37 @@
+const { pool } = require('./db');
 const { deleteOldPatients } = require('./repositories/patientRepository');
 const { cleanupExpired: cleanupRefreshTokens } = require('./repositories/refreshTokenRepository');
 
-function msUntilNextRun(hour = 2, minute = 0) {
-  const now = new Date();
-  const next = new Date();
-  next.setHours(hour, minute, 0, 0);
-  if (next <= now) next.setDate(next.getDate() + 1);
-  return next - now;
-}
-
 async function runCleanup() {
-  try {
-    const deleted = await deleteOldPatients();
-    console.log(`[Cleanup] ${new Date().toISOString()} — ${deleted} patient(s) supprimé(s) (données J-2 et plus)`);
-  } catch (err) {
-    console.error('[Cleanup] Erreur lors de la suppression des anciennes données:', err.message);
+  const results = await Promise.allSettled([
+    deleteOldPatients(),
+    cleanupRefreshTokens(),
+  ]);
+  const [patients, tokens] = results;
+
+  if (patients.status === 'fulfilled') {
+    console.log(`[Cleanup] ${patients.value} patient(s) supprimé(s) (données J-2 et plus)`);
   }
-  try {
-    const revoked = await cleanupRefreshTokens();
-    if (revoked > 0) console.log(`[Cleanup] ${revoked} refresh token(s) expirés supprimés`);
-  } catch (err) {
-    console.error('[Cleanup] Erreur nettoyage refresh tokens:', err.message);
+  if (tokens.status === 'fulfilled') {
+    console.log(`[Cleanup] ${tokens.value} jeton(s) expiré(s) ou révoqué(s) supprimé(s)`);
+  }
+
+  const failures = results.filter((result) => result.status === 'rejected');
+  if (failures.length) {
+    throw new AggregateError(failures.map((failure) => failure.reason), 'Échec de la purge');
   }
 }
 
-function scheduleCleanup() {
-  const delay = msUntilNextRun(2, 0);
-  const nextRun = new Date(Date.now() + delay);
-  console.log(`[Cleanup] Prochain nettoyage planifié à ${nextRun.toLocaleString('fr-FR')}`);
-
-  setTimeout(async () => {
-    await runCleanup();
-    setInterval(runCleanup, 24 * 60 * 60 * 1000);
-  }, delay);
+if (require.main === module) {
+  const cleanup = process.env.DATABASE_URL
+    ? runCleanup()
+    : Promise.reject(new Error('DATABASE_URL est nécessaire à la purge'));
+  cleanup
+    .finally(() => pool.end())
+    .catch((error) => {
+      console.error('[Cleanup]', error);
+      process.exitCode = 1;
+    });
 }
 
-module.exports = { scheduleCleanup, runCleanup };
+module.exports = { runCleanup };

@@ -20,8 +20,13 @@ const initDB = async () => {
         nom_cabinet VARCHAR(200) NOT NULL,
         cabinet_code VARCHAR(10) NOT NULL,
         role VARCHAR(20) DEFAULT 'assistante' NOT NULL,
+        session_version INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
+    `);
+
+    await pool.query(`
+      ALTER TABLE medecins ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0
     `);
 
     await pool.query(`

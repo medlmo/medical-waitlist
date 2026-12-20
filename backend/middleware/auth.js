@@ -29,6 +29,10 @@ const requireDoctor = asyncHandler(async (req, res, next) => {
     return res.status(401).json({ success: false, error: 'Compte introuvable ou supprimé' });
   }
 
+  if ((decoded.session_version ?? 0) !== medecin.session_version) {
+    return res.status(401).json({ success: false, error: 'Session révoquée' });
+  }
+
   req.medecinId = medecin.id;
   req.medecinEmail = medecin.email;
   req.cabinetCode = medecin.cabinet_code;

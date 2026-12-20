@@ -16,6 +16,9 @@ const JWT_SECRET = () => {
 const ACCESS_EXPIRES = '15m';
 const REFRESH_DAYS = 7;
 
+const issueAccessToken = ({ id, email, cabinet_code, role, session_version }) =>
+  jwt.sign({ id, email, cabinet_code, role, session_version }, JWT_SECRET(), { expiresIn: ACCESS_EXPIRES });
+
 const generateCabinetCode = async () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code;
@@ -118,46 +121,30 @@ const login = async (rawPayload, ip) => {
     throw new AppError('Email ou mot de passe incorrect', 401);
   }
 
+  const refreshToken = crypto.randomBytes(48).toString('hex');
+  const refreshExpiresAt = new Date(Date.now() + REFRESH_DAYS * 24 * 60 * 60 * 1000);
+  const created = await refreshRepo.create(medecin.id, medecin.session_version, refreshToken, refreshExpiresAt);
+  if (!created) throw new AppError('Email ou mot de passe incorrect', 401);
+
   resetAttempts(emailLower);
   audit.log('LOGIN_SUCCESS', { email: emailLower, ip, role: medecin.role });
 
-  const { password_hash, ...medecinSafe } = medecin;
-  const accessToken = jwt.sign(
-    { id: medecinSafe.id, email: medecinSafe.email, cabinet_code: medecinSafe.cabinet_code, role: medecinSafe.role },
-    JWT_SECRET(),
-    { expiresIn: ACCESS_EXPIRES }
-  );
-
-  const refreshToken = crypto.randomBytes(48).toString('hex');
-  const refreshExpiresAt = new Date(Date.now() + REFRESH_DAYS * 24 * 60 * 60 * 1000);
-  await refreshRepo.create(medecinSafe.id, refreshToken, refreshExpiresAt);
-
-  return { medecin: medecinSafe, accessToken, refreshToken };
+  const { password_hash, session_version, ...medecinSafe } = medecin;
+  return { medecin: medecinSafe, accessToken: issueAccessToken(medecin), refreshToken };
 };
 
 const getMe = async (id) => {
   const medecin = await repository.findById(id);
   if (!medecin) throw new AppError('Médecin non trouvé', 404);
-  return medecin;
+  const { session_version, ...medecinSafe } = medecin;
+  return medecinSafe;
 };
 
 const refreshAccessToken = async (rawRefreshToken) => {
   if (!rawRefreshToken) throw new AppError('Refresh token manquant', 401);
-  const stored = await refreshRepo.findByToken(rawRefreshToken);
-  if (!stored) throw new AppError('Refresh token invalide ou expiré', 401);
-
-  const medecin = await repository.findById(stored.medecin_id);
-  if (!medecin) {
-    await refreshRepo.revokeByToken(rawRefreshToken);
-    throw new AppError('Compte introuvable', 401);
-  }
-
-  const accessToken = jwt.sign(
-    { id: medecin.id, email: medecin.email, cabinet_code: medecin.cabinet_code, role: medecin.role },
-    JWT_SECRET(),
-    { expiresIn: ACCESS_EXPIRES }
-  );
-  return { accessToken };
+  const medecin = await refreshRepo.findByToken(rawRefreshToken);
+  if (!medecin) throw new AppError('Refresh token invalide ou expiré', 401);
+  return { accessToken: issueAccessToken(medecin) };
 };
 
 const logout = async (rawRefreshToken, medecinId) => {

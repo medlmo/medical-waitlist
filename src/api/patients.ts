@@ -30,6 +30,7 @@ export interface Stats {
   en_attente: number;
   en_consultation: number;
   traites: number;
+  termines: number;
 }
 
 export interface Bilan {
@@ -49,12 +50,10 @@ export interface DashboardData {
 }
 
 export interface VerificationResult {
-  patient: Patient;
+  statut: 'en_attente' | 'en_consultation' | 'termine' | 'annule';
   cabinet: { nom_cabinet: string };
-  position: number;
-  patientsDevant: number;
-  tempsAttente: number;
-  dureeMoyenne: number;
+  position: number | null;
+  tempsAttente: number | null;
 }
 
 export const authApi = {

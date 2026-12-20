@@ -100,7 +100,7 @@ export default function MedecinInterface() {
   const [enAttente, setEnAttente] = useState<Patient[]>([]);
   const [enConsult, setEnConsult] = useState<Patient[]>([]);
   const [historique, setHistorique] = useState<Patient[]>([]);
-  const [stats, setStats] = useState<Stats>({ en_attente: 0, en_consultation: 0, traites: 0 });
+  const [stats, setStats] = useState<Stats>({ en_attente: 0, en_consultation: 0, traites: 0, termines: 0 });
   const [bilan, setBilan] = useState<Bilan | null>(null);
   const [showBilan, setShowBilan] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState('');
@@ -432,8 +432,8 @@ export default function MedecinInterface() {
           </div>
           <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-5 flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-stone-500 mb-1">Consultations du jour</p>
-              <p className="text-3xl font-bold text-stone-800">{stats.traites}</p>
+              <p className="text-sm font-medium text-stone-500 mb-1">Consultations terminées aujourd’hui</p>
+              <p className="text-3xl font-bold text-stone-800">{stats.termines}</p>
             </div>
             <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center"><CheckCircle2 className="w-6 h-6 text-stone-600" /></div>
           </div>
