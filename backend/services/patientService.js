@@ -2,6 +2,7 @@ const repository = require('../repositories/patientRepository');
 const medecinRepository = require('../repositories/medecinRepository');
 const { AppError } = require('../errors');
 const { validate, schemas } = require('../validation');
+const { normalizePhone } = require('../phone');
 
 const addPatient = async (payload, medecinId, cabinetCode) => {
   const safePayload = validate(schemas.patient, payload);
@@ -50,12 +51,9 @@ const verifyPatient = async (rawPayload) => {
     throw new AppError('Cabinet introuvable', 404);
   }
 
-  const phoneDigits = telephone.replace(/\D/g, '');
-  const phoneSuffix = phoneDigits.slice(-8);
   const patient = await repository.findPatientForVerification({
     code,
-    phoneDigits,
-    phoneSuffix,
+    normalizedPhone: normalizePhone(telephone),
     cabinetCode: cabinetCodeUpper,
   });
 
@@ -63,18 +61,18 @@ const verifyPatient = async (rawPayload) => {
     throw new AppError('Patient non trouvé', 404);
   }
 
-  const [position, dureeMoyenne] = await Promise.all([
-    repository.countWaitingBefore(patient.heure_arrivee, cabinet_code.toUpperCase()),
-    repository.getAverageConsultationDuration(cabinet_code.toUpperCase()),
-  ]);
+  const [patientsDevant, dureeMoyenne] = patient.statut === 'en_attente'
+    ? await Promise.all([
+        repository.countWaitingBefore(patient.heure_arrivee, cabinetCodeUpper),
+        repository.getAverageConsultationDuration(cabinetCodeUpper),
+      ])
+    : [null, null];
 
   return {
-    patient,
+    statut: patient.statut,
     cabinet: { nom_cabinet: medecin.nom_cabinet },
-    position,
-    patientsDevant: position,
-    tempsAttente: position * dureeMoyenne,
-    dureeMoyenne,
+    position: patientsDevant,
+    tempsAttente: patientsDevant === null ? null : patientsDevant * dureeMoyenne,
   };
 };
 

@@ -1,4 +1,5 @@
 const { pool } = require('../db');
+const refreshTokens = require('./refreshTokenRepository');
 
 const findByEmail = async (email) => {
   const result = await pool.query('SELECT * FROM medecins WHERE email = $1', [email]);
@@ -7,7 +8,7 @@ const findByEmail = async (email) => {
 
 const findById = async (id) => {
   const result = await pool.query(
-    'SELECT id, email, nom, prenom, nom_cabinet, cabinet_code, role, created_at FROM medecins WHERE id = $1',
+    'SELECT id, email, nom, prenom, nom_cabinet, cabinet_code, role, created_at, session_version FROM medecins WHERE id = $1',
     [id]
   );
   return result.rows[0] || null;
@@ -73,11 +74,23 @@ const deleteMedecin = async (id) => {
 };
 
 const updatePassword = async (id, password_hash) => {
-  const result = await pool.query(
-    'UPDATE medecins SET password_hash = $1 WHERE id = $2 RETURNING id, email',
-    [password_hash, id]
-  );
-  return result.rows[0] || null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `UPDATE medecins SET password_hash = $1, session_version = session_version + 1
+       WHERE id = $2 RETURNING id, email`,
+      [password_hash, id]
+    );
+    if (rows[0]) await refreshTokens.revokeAllForMedecin(id, client);
+    await client.query('COMMIT');
+    return rows[0] || null;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 const updateMedecin = async (id, { nom, prenom, email, nom_cabinet }) => {

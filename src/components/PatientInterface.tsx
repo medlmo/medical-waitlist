@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
+import { isAxiosError } from 'axios';
 import { Clock, AlertCircle, CheckCircle2, Users, RefreshCw, Smartphone, MapPin, Shield } from 'lucide-react';
 import { getApiErrorMessage } from '../api/http';
 import { patientsApi, type VerificationResult } from '../api/patients';
@@ -42,22 +43,26 @@ export default function PatientInterface() {
   useEffect(() => { telephoneRef.current = telephone; }, [telephone]);
   useEffect(() => { cabinetCodeRef.current = cabinet_code; }, [cabinet_code]);
 
-  const refreshPosition = useCallback(async (silent = false) => {
-    if (!codeRef.current || !telephoneRef.current || !cabinetCodeRef.current) return;
-    if (!silent) setLoading(true);
-    setError('');
+  const refreshPosition = useCallback(async () => {
+    const code = codeRef.current;
+    const telephone = telephoneRef.current;
+    const cabinet = cabinetCodeRef.current;
+    if (!code || !telephone || !cabinet) return;
+    const isCurrent = () =>
+      code === codeRef.current && telephone === telephoneRef.current && cabinet === cabinetCodeRef.current;
+
     try {
-      const result = await patientsApi.verifyPatient(codeRef.current, telephoneRef.current, cabinetCodeRef.current);
+      const result = await patientsApi.verifyPatient(code, telephone, cabinet);
+      if (!isCurrent()) return;
       setCheckResult(result);
       setLastRefresh(new Date());
       setCountdown(180);
     } catch (err) {
-      if (!silent) {
+      if (isCurrent() && isAxiosError(err) && err.response?.status === 404) {
+        clearSession(cabinet);
         setError(getApiErrorMessage(err, 'Dossier introuvable. Veuillez vérifier vos informations.'));
         setCheckResult(null);
       }
-    } finally {
-      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -106,6 +111,8 @@ export default function PatientInterface() {
 
   const handleReset = () => {
     if (cabinet_code) clearSession(cabinet_code);
+    codeRef.current = '';
+    telephoneRef.current = '';
     setCheckResult(null);
     setCode('');
     setTelephone('');
@@ -113,12 +120,10 @@ export default function PatientInterface() {
     setLastRefresh(null);
   };
 
+  const isTracking = checkResult !== null;
   useEffect(() => {
-    if (!checkResult) return;
-    const statut = checkResult.patient.statut;
-    if (statut === 'termine' || statut === 'annule') return;
-
-    const interval = setInterval(() => refreshPosition(true), 180000);
+    if (!isTracking) return;
+    const interval = setInterval(refreshPosition, 180000);
     const countdownInterval = setInterval(() => {
       setCountdown((c) => (c <= 1 ? 180 : c - 1));
     }, 1000);
@@ -127,7 +132,7 @@ export default function PatientInterface() {
       clearInterval(interval);
       clearInterval(countdownInterval);
     };
-  }, [checkResult, refreshPosition]);
+  }, [isTracking, refreshPosition]);
 
   if (!cabinet_code) {
     return (
@@ -158,9 +163,9 @@ export default function PatientInterface() {
 
   const getStatusMessage = () => {
     if (!checkResult) return null;
-    const { patient, position } = checkResult;
+    const { statut, position } = checkResult;
 
-    if (patient.statut === 'en_consultation') {
+    if (statut === 'en_consultation') {
       return { 
         icon: <CheckCircle2 className="w-12 h-12 text-teal-600" />, 
         bg: "bg-teal-50 border-teal-100",
@@ -168,7 +173,7 @@ export default function PatientInterface() {
         message: "Votre consultation est en cours. Rendez-vous en salle." 
       };
     }
-    if (patient.statut === 'termine') {
+    if (statut === 'termine') {
       return { 
         icon: <CheckCircle2 className="w-12 h-12 text-stone-400" />, 
         bg: "bg-stone-50 border-stone-200",
@@ -176,7 +181,7 @@ export default function PatientInterface() {
         message: "Merci de votre visite au cabinet aujourd'hui." 
       };
     }
-    if (patient.statut === 'annule') {
+    if (statut === 'annule') {
       return { 
         icon: <AlertCircle className="w-12 h-12 text-stone-500" />, 
         bg: "bg-stone-50 border-stone-200",
@@ -201,7 +206,6 @@ export default function PatientInterface() {
   };
 
   const status = getStatusMessage();
-  const isActive = checkResult && checkResult.patient.statut !== 'termine' && checkResult.patient.statut !== 'annule';
 
   return (
     <div className="min-h-[100dvh] bg-stone-50 font-sans selection:bg-teal-100 selection:text-teal-900 pb-12 flex flex-col">
@@ -274,11 +278,11 @@ export default function PatientInterface() {
               <p className="text-stone-600 leading-relaxed max-w-[250px] mx-auto">{status.message}</p>
             </div>
 
-            {checkResult.patient.statut === 'en_attente' && (
+            {checkResult.statut === 'en_attente' && (
               <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm mb-6 space-y-6">
                 <div className="grid grid-cols-2 gap-4 divide-x divide-stone-100">
                   <div className="text-center px-2">
-                    <div className="text-4xl font-bold text-stone-800 tracking-tight">{checkResult.patientsDevant}</div>
+                    <div className="text-4xl font-bold text-stone-800 tracking-tight">{checkResult.position}</div>
                     <div className="text-sm font-medium text-stone-500 mt-1">devant vous</div>
                   </div>
                   <div className="text-center px-2">
@@ -299,19 +303,17 @@ export default function PatientInterface() {
             )}
 
             <div className="mt-auto pt-6">
-              {isActive && (
-                <div className="flex flex-col items-center gap-1.5 mb-6">
-                  <div className="flex items-center justify-center gap-2 text-xs font-medium text-stone-400 bg-stone-100/50 py-2 px-4 rounded-full w-fit border border-stone-200/50">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" style={{ animationDuration: '3s' }} />
-                    <span>Mise à jour auto dans {countdown}s</span>
-                  </div>
-                  {lastRefresh && (
-                    <span className="text-[11px] text-stone-400">
-                      Dernière mise à jour : {lastRefresh.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                    </span>
-                  )}
+              <div className="flex flex-col items-center gap-1.5 mb-6">
+                <div className="flex items-center justify-center gap-2 text-xs font-medium text-stone-400 bg-stone-100/50 py-2 px-4 rounded-full w-fit border border-stone-200/50">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" style={{ animationDuration: '3s' }} />
+                  <span>Mise à jour auto dans {countdown}s</span>
                 </div>
-              )}
+                {lastRefresh && (
+                  <span className="text-[11px] text-stone-400">
+                    Dernière mise à jour : {lastRefresh.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  </span>
+                )}
+              </div>
 
               <button
                 onClick={handleReset}
