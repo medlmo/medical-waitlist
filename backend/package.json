@@ -24,5 +24,9 @@
   "devDependencies": {
     "nodemon": "^3.0.1",
     "supertest": "^7.1.4"
+  },
+  "overrides": {
+    "minimatch": "^11.0.19",
+    "qs": "^6.17.2"
   }
 }
