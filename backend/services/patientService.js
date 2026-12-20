@@ -23,31 +23,22 @@ const getDashboard = async (cabinetCode) => {
   };
 };
 
-const callNextPatient = async (cabinetCode) => {
-  const result = await repository.callNextPatientAtomic(cabinetCode);
-  if (result.error === 'consultation_active') {
-    throw new AppError('Un patient est déjà en consultation', 400);
-  }
-  if (result.error === 'no_waiting') {
-    throw new AppError('Aucun patient en attente', 404);
-  }
-  return result.patient;
-};
+const callNextPatient = (cabinetCode) =>
+  repository.transitionPatient(cabinetCode, 'en_consultation');
 
 const updateStatus = async (id, rawStatut, cabinetCode) => {
-  const { statut } = validate(schemas.updateStatut, { statut: rawStatut });
-  const patient = await repository.updatePatientStatus(id, statut, cabinetCode);
-  if (!patient) {
-    throw new AppError('Patient non trouvé', 404);
+  if (!/^\d+$/.test(String(id)) || Number(id) < 1 || Number(id) > 2147483647) {
+    throw new AppError('Identifiant patient invalide', 400);
   }
-  return patient;
+  const { statut } = validate(schemas.updateStatut, { statut: rawStatut });
+  return repository.transitionPatient(cabinetCode, statut, id);
 };
 
 const verifyPatient = async (rawPayload) => {
   const { code, telephone, cabinet_code } = validate(schemas.verifyPatient, rawPayload);
   const cabinetCodeUpper = cabinet_code.toUpperCase();
-  const medecin = await medecinRepository.findByCabinetCode(cabinetCodeUpper);
-  if (!medecin) {
+  const cabinet = await medecinRepository.findByCabinetCode(cabinetCodeUpper);
+  if (!cabinet) {
     throw new AppError('Cabinet introuvable', 404);
   }
 
@@ -70,7 +61,7 @@ const verifyPatient = async (rawPayload) => {
 
   return {
     statut: patient.statut,
-    cabinet: { nom_cabinet: medecin.nom_cabinet },
+    cabinet: { nom_cabinet: cabinet.nom_cabinet },
     position: patientsDevant,
     tempsAttente: patientsDevant === null ? null : patientsDevant * dureeMoyenne,
   };

@@ -11,16 +11,18 @@ export interface Medecin {
   created_at: string;
 }
 
+export type PatientStatus = 'en_attente' | 'en_consultation' | 'termine' | 'annule';
+
 export interface Patient {
   id: number;
-  medecin_id: number;
+  medecin_id: number | null;
   nom: string;
   prenom: string;
   age: number;
   telephone: string;
   motif: string;
   code: string;
-  statut: string;
+  statut: PatientStatus;
   heure_arrivee: string;
   heure_appel: string | null;
   heure_fin: string | null;
@@ -50,7 +52,7 @@ export interface DashboardData {
 }
 
 export interface VerificationResult {
-  statut: 'en_attente' | 'en_consultation' | 'termine' | 'annule';
+  statut: PatientStatus;
   cabinet: { nom_cabinet: string };
   position: number | null;
   tempsAttente: number | null;
@@ -94,7 +96,7 @@ export const patientsApi = {
     return response.data.patient as Patient;
   },
 
-  async updateStatus(id: number, statut: string) {
+  async updateStatus(id: number, statut: PatientStatus) {
     const response = await apiClient.patch(`/patients/${id}/statut`, { statut });
     return response.data.patient as Patient;
   },

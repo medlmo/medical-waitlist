@@ -1,71 +1,52 @@
-const { pool } = require('../db');
+const { pool, inTransaction } = require('../db');
+const { AppError } = require('../errors');
 const { decrypt, encryptPatientFields, decryptPatientRow } = require('../security/encryption');
 const { normalizePhone } = require('../phone');
 
-const CABINET_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-const cabinetCodeToLockKey = (cabinetCode) => {
-  let value = 0;
-  for (let i = 0; i < cabinetCode.length; i++) {
-    value = value * CABINET_CODE_CHARS.length + CABINET_CODE_CHARS.indexOf(cabinetCode[i]);
-  }
-  return value;
-};
-
-const findByCodeToday = async (code, cabinetCode) => {
-  const result = await pool.query(
-    `SELECT p.id FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE p.code = $1 AND m.cabinet_code = $2 AND DATE(p.heure_arrivee) = CURRENT_DATE`,
-    [code, cabinetCode]
+// Toutes les écritures de la file prennent le même verrou, y compris quand elle est vide.
+async function lockCabinet(client, cabinetCode) {
+  const { rows } = await client.query(
+    'SELECT cabinet_code FROM cabinets WHERE cabinet_code = $1 FOR UPDATE',
+    [cabinetCode]
   );
-  return result.rows[0] || null;
-};
+  if (!rows.length) throw new AppError('Cabinet introuvable', 404);
+}
 
 const createPatient = async ({ nom, prenom, age, telephone, motif, medecinId, cabinetCode }) => {
-  const lockKey = cabinetCodeToLockKey(cabinetCode);
   const encrypted = encryptPatientFields({ nom, prenom, telephone });
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock($1)', [lockKey]);
+  return inTransaction(async (client) => {
+    await lockCabinet(client, cabinetCode);
 
     let code;
     while (true) {
       code = Math.floor(1000 + Math.random() * 9000).toString();
       const check = await client.query(
         `SELECT p.id FROM patients p
-         JOIN medecins m ON p.medecin_id = m.id
-         WHERE p.code = $1 AND m.cabinet_code = $2 AND DATE(p.heure_arrivee) = CURRENT_DATE`,
+         WHERE p.code = $1 AND p.cabinet_code = $2 AND DATE(p.heure_arrivee) = CURRENT_DATE`,
         [code, cabinetCode]
       );
       if (check.rows.length === 0) break;
     }
 
     const result = await client.query(
-      `INSERT INTO patients (medecin_id, nom, prenom, age, telephone, motif, code, statut)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'en_attente')
+      `INSERT INTO patients (medecin_id, cabinet_code, nom, prenom, age, telephone, motif, code, statut)
+       SELECT id, cabinet_code, $3, $4, $5, $6, $7, $8, 'en_attente'
+       FROM medecins WHERE id = $1 AND cabinet_code = $2
        RETURNING *`,
-      [medecinId, encrypted.nom, encrypted.prenom, age, encrypted.telephone, motif, code]
+      [medecinId, cabinetCode, encrypted.nom, encrypted.prenom, age, encrypted.telephone, motif, code]
     );
-    await client.query('COMMIT');
+    if (!result.rows.length) throw new AppError('Compte indisponible', 401);
     return decryptPatientRow(result.rows[0]);
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 };
 
 const getPatientsForToday = async (cabinetCode) => {
   const result = await pool.query(
     `SELECT p.* FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
-     AND p.statut IN ('en_attente', 'en_consultation')
-     AND DATE(p.heure_arrivee) = CURRENT_DATE
-     ORDER BY p.heure_arrivee ASC`,
+     WHERE p.cabinet_code = $1
+     AND (p.statut = 'en_consultation'
+          OR (p.statut = 'en_attente' AND DATE(p.heure_arrivee) = CURRENT_DATE))
+     ORDER BY p.heure_arrivee, p.id`,
     [cabinetCode]
   );
   return result.rows.map(decryptPatientRow);
@@ -74,8 +55,7 @@ const getPatientsForToday = async (cabinetCode) => {
 const getHistoryForToday = async (cabinetCode) => {
   const result = await pool.query(
     `SELECT p.* FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
+     WHERE p.cabinet_code = $1
      AND p.statut IN ('termine', 'annule')
      AND DATE(p.heure_arrivee) = CURRENT_DATE
      ORDER BY p.heure_fin DESC
@@ -85,114 +65,65 @@ const getHistoryForToday = async (cabinetCode) => {
   return result.rows.map(decryptPatientRow);
 };
 
-const getPatientInConsultation = async (cabinetCode) => {
-  const result = await pool.query(
-    `SELECT p.* FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
-     AND p.statut = 'en_consultation'
-     AND DATE(p.heure_arrivee) = CURRENT_DATE`,
-    [cabinetCode]
-  );
-  return decryptPatientRow(result.rows[0] || null);
+const allowedTransitions = {
+  en_attente: ['en_consultation', 'annule'],
+  en_consultation: ['termine', 'annule', 'en_attente'],
+  termine: ['en_attente'],
+  annule: ['en_attente'],
 };
 
-const getNextWaitingPatient = async (cabinetCode) => {
-  const result = await pool.query(
-    `SELECT p.* FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
-     AND p.statut = 'en_attente'
-     AND DATE(p.heure_arrivee) = CURRENT_DATE
-     ORDER BY p.heure_arrivee ASC
-     LIMIT 1`,
-    [cabinetCode]
-  );
-  return decryptPatientRow(result.rows[0] || null);
-};
+async function transitionPatient(cabinetCode, statut, patientId = null) {
+  return inTransaction(async (client) => {
+    await lockCabinet(client, cabinetCode);
 
-const callNextPatientAtomic = async (cabinetCode) => {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+    // L'appel automatique choisit le premier dossier après acquisition du verrou.
+    const { rows: [patient] } = patientId === null
+      ? await client.query(
+          `SELECT * FROM patients
+           WHERE cabinet_code = $1 AND statut = 'en_attente' AND DATE(heure_arrivee) = CURRENT_DATE
+           ORDER BY heure_arrivee, id LIMIT 1 FOR UPDATE`,
+          [cabinetCode]
+        )
+      : await client.query(
+          'SELECT * FROM patients WHERE cabinet_code = $1 AND id = $2 FOR UPDATE',
+          [cabinetCode, patientId]
+        );
 
-    const consultationCheck = await client.query(
-      `SELECT p.id FROM patients p
-       JOIN medecins m ON p.medecin_id = m.id
-       WHERE m.cabinet_code = $1
-       AND p.statut = 'en_consultation'
-       AND DATE(p.heure_arrivee) = CURRENT_DATE
-       FOR UPDATE`,
-      [cabinetCode]
-    );
-
-    if (consultationCheck.rows.length > 0) {
-      await client.query('ROLLBACK');
-      return { error: 'consultation_active' };
+    if (!patient) {
+      throw new AppError(patientId === null ? 'Aucun patient en attente' : 'Patient non trouvé', 404);
+    }
+    if (patient.statut === statut) return decryptPatientRow(patient);
+    if (!allowedTransitions[patient.statut]?.includes(statut)) {
+      throw new AppError('Ce changement de statut est incompatible avec l’état actuel du dossier.', 409);
     }
 
-    const nextResult = await client.query(
-      `SELECT p.* FROM patients p
-       JOIN medecins m ON p.medecin_id = m.id
-       WHERE m.cabinet_code = $1
-       AND p.statut = 'en_attente'
-       AND DATE(p.heure_arrivee) = CURRENT_DATE
-       ORDER BY p.heure_arrivee ASC
-       LIMIT 1
-       FOR UPDATE SKIP LOCKED`,
-      [cabinetCode]
-    );
-
-    if (nextResult.rows.length === 0) {
-      await client.query('ROLLBACK');
-      return { error: 'no_waiting' };
+    try {
+      const { rows } = await client.query(
+        `UPDATE patients SET statut = $1::text,
+           heure_appel = CASE
+             WHEN $1 = 'en_attente' THEN NULL
+             WHEN $1 = 'en_consultation' THEN statement_timestamp()
+             ELSE heure_appel END,
+           heure_fin = CASE WHEN $1 IN ('termine', 'annule') THEN statement_timestamp() END
+         WHERE id = $2 AND cabinet_code = $3
+         RETURNING *`,
+        [statut, patient.id, cabinetCode]
+      );
+      return decryptPatientRow(rows[0]);
+    } catch (error) {
+      if (error.code === '23505' && error.constraint === 'idx_patients_consultation_active') {
+        throw new AppError('Un patient est déjà en consultation', 409);
+      }
+      throw error;
     }
-
-    const updated = await client.query(
-      `UPDATE patients SET statut = 'en_consultation', heure_appel = CURRENT_TIMESTAMP
-       WHERE id = $1
-       RETURNING *`,
-      [nextResult.rows[0].id]
-    );
-
-    await client.query('COMMIT');
-    return { patient: decryptPatientRow(updated.rows[0]) };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
-};
-
-const updatePatientStatus = async (id, statut, cabinetCode) => {
-  let setClause;
-  if (statut === 'en_consultation') {
-    setClause = 'statut = $1, heure_appel = CURRENT_TIMESTAMP';
-  } else if (statut === 'termine' || statut === 'annule') {
-    setClause = 'statut = $1, heure_fin = CURRENT_TIMESTAMP';
-  } else if (statut === 'en_attente') {
-    setClause = 'statut = $1, heure_appel = NULL';
-  } else {
-    setClause = 'statut = $1';
-  }
-  const result = await pool.query(
-    `UPDATE patients p SET ${setClause}
-     FROM medecins m
-     WHERE p.medecin_id = m.id
-     AND p.id = $2 AND m.cabinet_code = $3
-     RETURNING p.*`,
-    [statut, id, cabinetCode]
-  );
-  return decryptPatientRow(result.rows[0] || null);
-};
+  });
+}
 
 const findPatientForVerification = async ({ code, normalizedPhone, cabinetCode }) => {
   const result = await pool.query(
     `SELECT p.telephone, p.statut, p.heure_arrivee FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
      WHERE p.code = $1
-     AND m.cabinet_code = $2
+     AND p.cabinet_code = $2
      AND DATE(p.heure_arrivee) = CURRENT_DATE`,
     [code, cabinetCode]
   );
@@ -208,8 +139,7 @@ const findPatientForVerification = async ({ code, normalizedPhone, cabinetCode }
 const countWaitingBefore = async (heureArrivee, cabinetCode) => {
   const result = await pool.query(
     `SELECT COUNT(*) as position FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
+     WHERE p.cabinet_code = $1
      AND p.statut = 'en_attente'
      AND p.heure_arrivee < $2
      AND DATE(p.heure_arrivee) = CURRENT_DATE`,
@@ -223,12 +153,11 @@ const getStatsForToday = async (cabinetCode) => {
     `SELECT
       COUNT(*) FILTER (WHERE p.statut = 'en_attente') as en_attente,
       COUNT(*) FILTER (WHERE p.statut = 'en_consultation') as en_consultation,
-       COUNT(*) FILTER (WHERE p.statut IN ('termine', 'annule')) as traites,
-       COUNT(*) FILTER (WHERE p.statut = 'termine') as termines
+      COUNT(*) FILTER (WHERE p.statut IN ('termine', 'annule')) as traites,
+      COUNT(*) FILTER (WHERE p.statut = 'termine') as termines
      FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
-     AND DATE(p.heure_arrivee) = CURRENT_DATE`,
+     WHERE p.cabinet_code = $1
+     AND (DATE(p.heure_arrivee) = CURRENT_DATE OR p.statut = 'en_consultation')`,
     [cabinetCode]
   );
   return result.rows[0];
@@ -243,8 +172,7 @@ const getAverageConsultationDuration = async (cabinetCode) => {
       15
     ) as duree_moyenne
      FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
+     WHERE p.cabinet_code = $1
      AND DATE(p.heure_arrivee) = CURRENT_DATE`,
     [cabinetCode]
   );
@@ -264,8 +192,7 @@ const getDailyBilan = async (cabinetCode) => {
         FILTER (WHERE p.statut = 'termine' AND p.heure_appel IS NOT NULL AND p.heure_fin IS NOT NULL)
       , 1) as duree_moyenne_minutes
      FROM patients p
-     JOIN medecins m ON p.medecin_id = m.id
-     WHERE m.cabinet_code = $1
+     WHERE p.cabinet_code = $1
      AND DATE(p.heure_arrivee) = CURRENT_DATE`,
     [cabinetCode]
   );
@@ -280,14 +207,10 @@ async function deleteOldPatients() {
 }
 
 module.exports = {
-  findByCodeToday,
   createPatient,
   getPatientsForToday,
   getHistoryForToday,
-  getPatientInConsultation,
-  getNextWaitingPatient,
-  callNextPatientAtomic,
-  updatePatientStatus,
+  transitionPatient,
   findPatientForVerification,
   countWaitingBefore,
   getStatsForToday,
