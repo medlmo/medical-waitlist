@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { AlertCircle, Building2, CheckCircle2, FolderKanban, Info, LogOut, QrCode, Smartphone, Stethoscope, X } from 'lucide-react';
 import { getApiErrorMessage } from '../api/http';
-import { authApi, patientsApi, type Medecin, type Patient, type Bilan, type DashboardData, type PatientStatus } from '../api/patients';
+import { watchSession } from '../api/session';
+import { authApi, staffApi, SessionChanged, type Medecin, type Patient, type Bilan, type DashboardData, type PatientStatus } from '../api/patients';
 import CopyButton from './CopyButton';
 import QRCodeModal from './QRCodeModal';
 import { isAxiosError } from 'axios';
@@ -11,27 +12,104 @@ import ConfirmModal, { type ConfirmAction } from './medecin/ConfirmModal';
 import PatientForm from './medecin/PatientForm';
 import PatientQueue from './medecin/PatientQueue';
 
+type Session = { account: Medecin; controller: AbortController };
+
 export default function MedecinInterface() {
-  const [medecin, setMedecin] = useState<Medecin | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [warning, setWarning] = useState('');
+  const current = useRef<Session | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const signingOut = useRef(false);
+
+  const replace = useCallback((account?: Medecin) => {
+    pending.current?.abort();
+    current.current?.controller.abort();
+    current.current = account ? { account, controller: new AbortController() } : null;
+    setSession(current.current);
+    setBusy(false);
+    setWarning('');
+  }, []);
+
+  const check = useCallback(async (reset = false) => {
+    if (signingOut.current) return;
+    if (reset) {
+      replace();
+      setBusy(true);
+    }
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    try {
+      const next = await authApi.getMe(request.signal);
+      if (request.signal.aborted) return;
+      const old = current.current?.account;
+      if (!old || old.id !== next.id || old.cabinet_code !== next.cabinet_code || old.role !== next.role) {
+        replace(next);
+      }
+    } catch (error) {
+      if (request.signal.aborted) return;
+      replace();
+      if (!isAxiosError(error) || error.response?.status !== 401) {
+        setWarning('Session non vérifiée. Vérifiez votre connexion et reconnectez-vous.');
+      }
+    }
+  }, [replace]);
 
   useEffect(() => {
-    let active = true;
-    authApi.getMe().then((account) => {
-      if (active) setMedecin(account);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+    void check(true);
+    const stop = watchSession('staff', () => { void check(true); });
+    const resume = () => {
+      if (current.current && !document.hidden) void check();
+    };
+    window.addEventListener('focus', resume);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      stop();
+      pending.current?.abort();
+      current.current?.controller.abort();
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [check]);
 
-  const logout = useCallback(() => {
-    setMedecin(null);
-    authApi.logout().catch(() => {});
-  }, []);
+  const logout = async () => {
+    const old = current.current;
+    if (!old) return;
+    signingOut.current = true;
+    replace();
+    setBusy(true);
+    try {
+      await authApi.logout(old.account);
+    } catch {
+      setWarning('Déconnexion non confirmée. Fermez le navigateur sur un poste partagé.');
+    } finally {
+      signingOut.current = false;
+      setBusy(false);
+    }
+  };
 
-  if (!medecin) return <AuthScreen onAuth={setMedecin} />;
-  return <Dashboard key={medecin.id} medecin={medecin} onLogout={logout} />;
+  const expired = useCallback(() => {
+    replace();
+    setWarning('La session a changé ou expiré. Reconnectez-vous.');
+  }, [replace]);
+
+  if (busy) return <p role="status" className="p-8 text-center">Vérification de la session…</p>;
+  if (!session) return <>
+    {warning && <p role="alert" className="p-3 bg-amber-100 text-center">{warning}</p>}
+    <AuthScreen onAuth={replace} />
+  </>;
+  return <Dashboard key={session.account.id} session={session} onLogout={logout} onExpired={expired} />;
 }
 
-function Dashboard({ medecin, onLogout }: { medecin: Medecin; onLogout: () => void }) {
+function Dashboard({ session, onLogout, onExpired }: {
+  session: Session; onLogout: () => void; onExpired: () => void;
+}) {
+  const medecin = session.account;
+  const signal = session.controller.signal;
+  const patientsApi = useMemo(() => staffApi(medecin, signal), [medecin, signal]);
   const [data, setData] = useState<DashboardData>({
     enAttente: [], enConsultation: [], historique: [],
     stats: { en_attente: 0, en_consultation: 0, traites: 0, termines: 0 },
@@ -52,12 +130,14 @@ function Dashboard({ medecin, onLogout }: { medecin: Medecin; onLogout: () => vo
   }, []);
 
   const handleError = useCallback((error: unknown, message: string) => {
-    if (isAxiosError(error) && error.response?.status === 401) {
-      onLogout();
+    if (signal.aborted) return;
+    if (error instanceof SessionChanged || (isAxiosError(error) &&
+        (error.response?.status === 401 || error.response?.data?.code === 'SESSION_CHANGED'))) {
+      onExpired();
       return;
     }
     showFeedback(getApiErrorMessage(error, message), 'error');
-  }, [onLogout, showFeedback]);
+  }, [signal, onExpired, showFeedback]);
 
   const loadData = useCallback(async () => {
     try {
@@ -65,7 +145,7 @@ function Dashboard({ medecin, onLogout }: { medecin: Medecin; onLogout: () => vo
     } catch (error) {
       handleError(error, 'Impossible de charger les données.');
     }
-  }, [handleError]);
+  }, [handleError, patientsApi]);
 
   const loadBilan = useCallback(async () => {
     try {
@@ -73,7 +153,7 @@ function Dashboard({ medecin, onLogout }: { medecin: Medecin; onLogout: () => vo
     } catch (error) {
       handleError(error, 'Impossible de charger le bilan.');
     }
-  }, [handleError]);
+  }, [handleError, patientsApi]);
 
   useEffect(() => {
     loadData();
@@ -107,7 +187,7 @@ function Dashboard({ medecin, onLogout }: { medecin: Medecin; onLogout: () => vo
     } catch (error) {
       handleError(error, 'Impossible de mettre à jour la file.');
     }
-    refreshDashboard();
+    if (!signal.aborted) refreshDashboard();
   };
 
   const callNext = () => updateQueue(patientsApi.callNext, 'Patient appelé avec succès.');
@@ -200,9 +280,10 @@ function Dashboard({ medecin, onLogout }: { medecin: Medecin; onLogout: () => vo
 
         {isAssistante && (
           <PatientForm
+            addPatient={patientsApi.addPatient}
             onCreated={() => {
               showFeedback('Patient ajouté avec succès.', 'success');
-              refreshDashboard();
+              if (!signal.aborted) refreshDashboard();
             }}
             onError={(error) => handleError(error, "Erreur lors de l’ajout du patient.")}
           />

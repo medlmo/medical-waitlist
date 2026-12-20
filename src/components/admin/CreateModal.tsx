@@ -20,7 +20,10 @@ export default function CreateModal({ onClose, onCreated }: { onClose: () => voi
     setLoading(true);
     setError('');
     try {
-      await adminApi.createMedecin({ ...form, role });
+      const { nom_cabinet, cabinet_code, ...identity } = form;
+      await adminApi.createMedecin(role === 'assistante'
+        ? { ...identity, role, cabinet_code }
+        : { ...identity, role, nom_cabinet });
       onCreated();
       onClose();
     } catch (err) {

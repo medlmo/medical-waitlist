@@ -1,138 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { isAxiosError } from 'axios';
 import { Clock, AlertCircle, CheckCircle2, Users, RefreshCw, Smartphone, MapPin, Shield } from 'lucide-react';
-import { getApiErrorMessage } from '../api/http';
-import { patientsApi, type VerificationResult } from '../api/patients';
-
-const SESSION_KEY = (cabinetCode: string) => `patient_session_${cabinetCode}`;
-
-function saveSession(cabinetCode: string, code: string, telephone: string) {
-  sessionStorage.setItem(SESSION_KEY(cabinetCode), JSON.stringify({ code, telephone }));
-}
-
-function loadSession(cabinetCode: string): { code: string; telephone: string } | null {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY(cabinetCode));
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function clearSession(cabinetCode: string) {
-  sessionStorage.removeItem(SESSION_KEY(cabinetCode));
-}
+import { usePatientTracking } from './usePatientTracking';
 
 export default function PatientInterface() {
-  const { cabinet_code } = useParams<{ cabinet_code?: string }>();
+  const { cabinet_code = '' } = useParams<{ cabinet_code?: string }>();
+  return <PatientView key={cabinet_code} cabinet_code={cabinet_code} />;
+}
 
-  const [code, setCode] = useState('');
-  const [telephone, setTelephone] = useState('');
-  const [checkResult, setCheckResult] = useState<VerificationResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [autoLoading, setAutoLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
-  const [countdown, setCountdown] = useState(180);
-  const codeRef = useRef(code);
-  const telephoneRef = useRef(telephone);
-  const cabinetCodeRef = useRef(cabinet_code);
-
-  useEffect(() => { codeRef.current = code; }, [code]);
-  useEffect(() => { telephoneRef.current = telephone; }, [telephone]);
-  useEffect(() => { cabinetCodeRef.current = cabinet_code; }, [cabinet_code]);
-
-  const refreshPosition = useCallback(async () => {
-    const code = codeRef.current;
-    const telephone = telephoneRef.current;
-    const cabinet = cabinetCodeRef.current;
-    if (!code || !telephone || !cabinet) return;
-    const isCurrent = () =>
-      code === codeRef.current && telephone === telephoneRef.current && cabinet === cabinetCodeRef.current;
-
-    try {
-      const result = await patientsApi.verifyPatient(code, telephone, cabinet);
-      if (!isCurrent()) return;
-      setCheckResult(result);
-      setLastRefresh(new Date());
-      setCountdown(180);
-    } catch (err) {
-      if (isCurrent() && isAxiosError(err) && err.response?.status === 404) {
-        clearSession(cabinet);
-        setError(getApiErrorMessage(err, 'Dossier introuvable. Veuillez vérifier vos informations.'));
-        setCheckResult(null);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!cabinet_code) return;
-    const saved = loadSession(cabinet_code);
-    if (!saved) return;
-
-    setCode(saved.code);
-    setTelephone(saved.telephone);
-    codeRef.current = saved.code;
-    telephoneRef.current = saved.telephone;
-
-    setAutoLoading(true);
-    patientsApi.verifyPatient(saved.code, saved.telephone, cabinet_code)
-      .then((result) => {
-        setCheckResult(result);
-        setLastRefresh(new Date());
-        setCountdown(180);
-      })
-      .catch(() => {
-        clearSession(cabinet_code);
-        setCode('');
-        setTelephone('');
-      })
-      .finally(() => setAutoLoading(false));
-  }, [cabinet_code]);
-
-  const handleCheck = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-    try {
-      const result = await patientsApi.verifyPatient(code, telephone, cabinet_code!);
-      setCheckResult(result);
-      setLastRefresh(new Date());
-      setCountdown(180);
-      saveSession(cabinet_code!, code, telephone);
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Dossier introuvable. Veuillez vérifier vos informations.'));
-      setCheckResult(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleReset = () => {
-    if (cabinet_code) clearSession(cabinet_code);
-    codeRef.current = '';
-    telephoneRef.current = '';
-    setCheckResult(null);
-    setCode('');
-    setTelephone('');
-    setError('');
-    setLastRefresh(null);
-  };
-
-  const isTracking = checkResult !== null;
-  useEffect(() => {
-    if (!isTracking) return;
-    const interval = setInterval(refreshPosition, 180000);
-    const countdownInterval = setInterval(() => {
-      setCountdown((c) => (c <= 1 ? 180 : c - 1));
-    }, 1000);
-
-    return () => {
-      clearInterval(interval);
-      clearInterval(countdownInterval);
-    };
-  }, [isTracking, refreshPosition]);
+function PatientView({ cabinet_code }: { cabinet_code: string }) {
+  const { code, setCode, telephone, setTelephone, checkResult, loading, autoLoading,
+    error, lastRefresh, countdown, limited, handleCheck, handleReset, retry } = usePatientTracking(cabinet_code);
 
   if (!cabinet_code) {
     return (
@@ -186,7 +63,7 @@ export default function PatientInterface() {
         icon: <AlertCircle className="w-12 h-12 text-stone-500" />, 
         bg: "bg-stone-50 border-stone-200",
         title: "Rendez-vous annulé", 
-        message: "Ce rendez-vous a été annulé par le secrétariat." 
+        message: "Ce rendez-vous a été annulé par le secrétariat."
       };
     }
     if (position === null) {
@@ -202,7 +79,7 @@ export default function PatientInterface() {
         icon: <Users className="w-12 h-12 text-stone-800" />, 
         bg: "bg-white border-stone-200 shadow-sm",
         title: "Vous êtes le prochain", 
-        message: "Le médecin va vous appeler d'un instant à l'autre." 
+        message: "Vous êtes en tête de file. Attendez l’appel du secrétariat."
       };
     }
     return { 
@@ -262,12 +139,12 @@ export default function PatientInterface() {
               {error && (
                 <div className="p-3.5 bg-red-50 border border-red-100 rounded-xl text-red-700 text-sm flex items-start gap-2">
                   <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                  <p>{error}</p>
+                  <p role="alert">{error}{limited && ` Réessayez dans ${countdown} s.`}</p>
                 </div>
               )}
               <button
                 type="submit"
-                disabled={loading || code.length !== 4}
+                disabled={limited || loading || code.length !== 4}
                 className="w-full bg-stone-900 text-white py-4 rounded-xl font-medium transition-all shadow-sm hover:bg-stone-800 disabled:opacity-50 disabled:cursor-not-allowed text-lg mt-2"
               >
                 {loading ? 'Recherche en cours...' : 'Accéder à mon dossier'}
@@ -278,15 +155,23 @@ export default function PatientInterface() {
 
         {checkResult && status && (
           <div className="animate-in zoom-in-95 duration-500 flex-1 flex flex-col">
-            <div className={`rounded-3xl border ${status.bg} p-8 mb-6 text-center transition-colors duration-500`}>
+            {error && (
+              <div role="alert" className="mb-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 p-4">
+                <strong>Statut non actualisé</strong>
+                <p>{error} La dernière position peut avoir changé.</p>
+                {!limited && <button type="button" disabled={loading} onClick={retry}
+                  className="mt-2 underline font-semibold">Réessayer maintenant</button>}
+              </div>
+            )}
+            {!error && <div className={`rounded-3xl border ${status.bg} p-8 mb-6 text-center transition-colors duration-500`}>
               <div className="flex justify-center mb-5">
                 {status.icon}
               </div>
               <h2 className="text-2xl font-bold text-stone-800 mb-2 tracking-tight">{status.title}</h2>
               <p className="text-stone-600 leading-relaxed max-w-[250px] mx-auto">{status.message}</p>
-            </div>
+            </div>}
 
-            {checkResult.statut === 'en_attente' && (
+            {!error && checkResult.statut === 'en_attente' && (
               <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm mb-6 space-y-6">
                 <div className="grid grid-cols-2 gap-4 divide-x divide-stone-100">
                   <div className="text-center px-2">
@@ -297,7 +182,7 @@ export default function PatientInterface() {
                     <div className="text-4xl font-bold text-stone-800 tracking-tight">
                       {checkResult.tempsAttente === null ? '—' : `~${checkResult.tempsAttente}`}
                     </div>
-                    <div className="text-sm font-medium text-stone-500 mt-1">minutes estimées</div>
+                    <div className="text-sm font-medium text-stone-500 mt-1">{checkResult.tempsAttente === null ? 'Estimation indisponible' : 'minutes estimées'}</div>
                   </div>
                 </div>
                 
@@ -316,7 +201,7 @@ export default function PatientInterface() {
               <div className="flex flex-col items-center gap-1.5 mb-6">
                 <div className="flex items-center justify-center gap-2 text-xs font-medium text-stone-400 bg-stone-100/50 py-2 px-4 rounded-full w-fit border border-stone-200/50">
                   <RefreshCw className="w-3.5 h-3.5 animate-spin text-teal-600" style={{ animationDuration: '3s' }} />
-                  <span>Mise à jour auto dans {countdown}s</span>
+                  <span>{loading ? 'Actualisation…' : `Mise à jour auto dans ${countdown} s`}</span>
                 </div>
                 {lastRefresh && (
                   <span className="text-[11px] text-stone-400">

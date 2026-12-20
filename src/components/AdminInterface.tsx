@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { FolderKanban, KeyRound, LogOut, Pencil, Plus, QrCode, RefreshCw, Shield, Stethoscope, Trash2, Users } from 'lucide-react';
 import { adminApi, type MedecinWithStats } from '../api/admin';
+import { watchSession } from '../api/session';
 import CopyButton from './CopyButton';
 import QRCodeModal from './QRCodeModal';
 import CreateModal from './admin/CreateModal';
@@ -10,7 +11,15 @@ import EditModal from './admin/EditModal';
 import AdminLogin from './admin/AdminLogin';
 
 export default function AdminInterface() {
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => watchSession('admin', () => setGeneration(n => n + 1)), []);
+  return <AdminSession key={generation} />;
+}
+
+function AdminSession() {
   const [authenticated, setAuthenticated] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [warning, setWarning] = useState('');
   const [medecins, setMedecins] = useState<MedecinWithStats[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -22,7 +31,8 @@ export default function AdminInterface() {
   useEffect(() => {
     adminApi.listMedecins()
       .then(list => { setMedecins(list); setAuthenticated(true); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setChecking(false));
   }, []);
 
   const loadMedecins = useCallback(async () => {
@@ -41,9 +51,24 @@ export default function AdminInterface() {
     if (authenticated) loadMedecins();
   }, [authenticated, loadMedecins]);
 
-  const handleLogout = () => { adminApi.logout().catch(() => {}); setAuthenticated(false); setMedecins([]); };
+  const handleLogout = async () => {
+    setChecking(true);
+    setAuthenticated(false);
+    setMedecins([]);
+    try {
+      await adminApi.logout();
+    } catch {
+      setWarning('Déconnexion non confirmée. Fermez le navigateur sur un poste partagé.');
+    } finally {
+      setChecking(false);
+    }
+  };
 
-  if (!authenticated) return <AdminLogin onAuth={() => setAuthenticated(true)} />;
+  if (checking) return <p role="status" className="p-8 text-center">Vérification de la session…</p>;
+  if (!authenticated) return <>
+    {warning && <p role="alert" className="p-3 bg-amber-100 text-center">{warning}</p>}
+    <AdminLogin onAuth={() => { setWarning(''); setAuthenticated(true); }} />
+  </>;
 
   const patientUrl = (code: string) => `${window.location.origin}/patient/${code}`;
 

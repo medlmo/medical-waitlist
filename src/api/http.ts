@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { sessionLock } from './session';
 
 export const apiClient = axios.create({
   baseURL: '/api',
@@ -6,44 +7,31 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
-let refreshing = false;
-let waitQueue: Array<(ok: boolean) => void> = [];
-
+let refreshing: Promise<unknown> | null = null;
 apiClient.interceptors.response.use(
-  (r) => r,
+  (response) => response,
   async (error) => {
     const cfg = error.config;
-    const status = error.response?.status;
-    const isAuthEndpoint =
-      cfg?.url?.includes('/auth/refresh') || cfg?.url?.includes('/auth/login');
-
-    if (status === 401 && !cfg?._retry && !isAuthEndpoint) {
-      cfg._retry = true;
-
-      if (refreshing) {
-        return new Promise((resolve, reject) => {
-          waitQueue.push((ok) =>
-            ok ? resolve(apiClient(cfg)) : reject(error)
-          );
-        });
-      }
-
-      refreshing = true;
-      try {
-        await apiClient.post('/auth/refresh');
-        waitQueue.forEach((fn) => fn(true));
-        waitQueue = [];
-        return apiClient(cfg);
-      } catch {
-        waitQueue.forEach((fn) => fn(false));
-        waitQueue = [];
-        return Promise.reject(error);
-      } finally {
-        refreshing = false;
-      }
+    const context = cfg?.headers?.['X-Staff-Context'];
+    const renew = cfg?.url === '/auth/me' || (context && !cfg.url.startsWith('/auth/'));
+    if (error.response?.status !== 401 || !renew || cfg._retry || cfg.signal?.aborted) {
+      throw error;
     }
-
-    return Promise.reject(error);
+    cfg._retry = true;
+    try {
+      refreshing ??= sessionLock('staff', async () => {
+        if (cfg.signal?.aborted) throw error;
+        return apiClient.post('/auth/refresh', {}, {
+          headers: context ? { 'X-Staff-Context': context } : {},
+        });
+      }).finally(() => { refreshing = null; });
+      await refreshing;
+    } catch {
+      throw error;
+    }
+    // Le contexte d'origine doit rester inchangé, même après un renouvellement.
+    if (cfg.signal?.aborted) throw error;
+    return apiClient(cfg);
   }
 );
 

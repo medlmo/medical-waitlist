@@ -121,7 +121,7 @@ async function transitionPatient(cabinetCode, statut, patientId = null) {
 
 const findPatientForVerification = async ({ code, normalizedPhone, cabinetCode }) => {
   const result = await pool.query(
-    `SELECT p.telephone, p.statut, p.heure_arrivee FROM patients p
+    `SELECT p.id, p.telephone, p.statut FROM patients p
      WHERE p.code = $1
      AND p.cabinet_code = $2
      AND DATE(p.heure_arrivee) = CURRENT_DATE`,
@@ -130,22 +130,34 @@ const findPatientForVerification = async ({ code, normalizedPhone, cabinetCode }
 
   for (const row of result.rows) {
     if (normalizedPhone && normalizePhone(decrypt(row.telephone)) === normalizedPhone) {
-      return { statut: row.statut, heure_arrivee: row.heure_arrivee };
+      return { id: row.id, statut: row.statut };
     }
   }
   return null;
 };
 
-const countWaitingBefore = async (heureArrivee, cabinetCode) => {
-  const result = await pool.query(
-    `SELECT COUNT(*) as position FROM patients p
-     WHERE p.cabinet_code = $1
-     AND p.statut = 'en_attente'
-     AND p.heure_arrivee < $2
-     AND DATE(p.heure_arrivee) = CURRENT_DATE`,
-    [cabinetCode, heureArrivee]
+// Même ordre que l'appel suivant, à la précision des timestamps PostgreSQL.
+const getWaitingEstimate = async (patientId, cabinetCode) => {
+  const { rows: [row] } = await pool.query(
+    `SELECT target.statut,
+       COUNT(*) FILTER (
+         WHERE p.statut = 'en_attente'
+           AND (p.heure_arrivee, p.id) < (target.heure_arrivee, target.id)
+       )::int AS position,
+       AVG(EXTRACT(EPOCH FROM (p.heure_fin - p.heure_appel)) / 60)
+         FILTER (WHERE p.statut = 'termine' AND p.heure_fin > p.heure_appel) AS moyenne,
+       BOOL_OR(p.statut = 'en_consultation') AS active,
+       MAX(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - p.heure_appel)) / 60)
+         FILTER (WHERE p.statut = 'en_consultation') AS ecoulees
+     FROM patients target
+     JOIN patients p ON p.cabinet_code = target.cabinet_code
+       AND (DATE(p.heure_arrivee) = CURRENT_DATE OR p.statut = 'en_consultation')
+     WHERE target.id = $1 AND target.cabinet_code = $2
+       AND DATE(target.heure_arrivee) = CURRENT_DATE
+     GROUP BY target.id`,
+    [patientId, cabinetCode]
   );
-  return parseInt(result.rows[0].position, 10);
+  return row;
 };
 
 const getStatsForToday = async (cabinetCode) => {
@@ -161,22 +173,6 @@ const getStatsForToday = async (cabinetCode) => {
     [cabinetCode]
   );
   return result.rows[0];
-};
-
-const getAverageConsultationDuration = async (cabinetCode) => {
-  const result = await pool.query(
-    `SELECT COALESCE(
-      ROUND(AVG(EXTRACT(EPOCH FROM (p.heure_fin - p.heure_appel)) / 60) FILTER (
-        WHERE p.statut = 'termine' AND p.heure_appel IS NOT NULL AND p.heure_fin IS NOT NULL
-      ), 0),
-      15
-    ) as duree_moyenne
-     FROM patients p
-     WHERE p.cabinet_code = $1
-     AND DATE(p.heure_arrivee) = CURRENT_DATE`,
-    [cabinetCode]
-  );
-  return parseInt(result.rows[0].duree_moyenne, 10);
 };
 
 const getDailyBilan = async (cabinetCode) => {
@@ -212,9 +208,8 @@ module.exports = {
   getHistoryForToday,
   transitionPatient,
   findPatientForVerification,
-  countWaitingBefore,
+  getWaitingEstimate,
   getStatsForToday,
-  getAverageConsultationDuration,
   getDailyBilan,
   deleteOldPatients,
 };

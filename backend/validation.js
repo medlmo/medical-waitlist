@@ -28,7 +28,8 @@ const schemas = {
     password: z.string({ required_error: 'Mot de passe requis' }).min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
     nom: safeStr(z.string({ required_error: 'Nom requis' }).min(1, 'Nom requis')),
     prenom: safeStr(z.string({ required_error: 'Prénom requis' }).min(1, 'Prénom requis')),
-    nom_cabinet: safeStr(z.string().min(1)).optional(),
+    // Les onglets de l'ancienne version envoient aussi le champ masqué.
+    nom_cabinet: z.preprocess(v => v === '' ? undefined : v, safeStr(z.string().min(1)).optional()),
     role: z.enum(['medecin', 'assistante']).optional(),
     cabinet_code: z.string().optional(),
   }),

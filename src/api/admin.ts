@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { apiClient } from './http';
+import { notifySession, sessionLock } from './session';
 import type { Medecin } from './patients';
 
 const adminClient = axios.create({ baseURL: '/api/admin', timeout: 10000, withCredentials: true });
@@ -17,11 +17,17 @@ export interface Cabinet {
 
 export const adminApi = {
   async login(email: string, password: string) {
-    const res = await apiClient.post('/admin/login', { email, password });
-    return res.data as { admin: { email: string } };
+    return sessionLock('admin', async () => {
+      const res = await adminClient.post('/login', { email, password });
+      notifySession('admin');
+      return res.data as { admin: { email: string } };
+    });
   },
   async logout() {
-    await apiClient.post('/admin/logout');
+    await sessionLock('admin', async () => {
+      await adminClient.post('/logout');
+      notifySession('admin');
+    });
   },
   async listMedecins() {
     const res = await adminClient.get('/medecins');

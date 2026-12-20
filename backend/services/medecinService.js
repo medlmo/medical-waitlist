@@ -138,12 +138,7 @@ const refreshAccessToken = async (rawRefreshToken) => {
   if (!rawRefreshToken) throw new AppError('Refresh token manquant', 401);
   const medecin = await refreshRepo.findByToken(rawRefreshToken);
   if (!medecin) throw new AppError('Refresh token invalide ou expiré', 401);
-  return { accessToken: issueAccessToken(medecin) };
+  return { accessToken: issueAccessToken(medecin), account: medecin };
 };
 
-const logout = async (rawRefreshToken, medecinId) => {
-  if (rawRefreshToken) await refreshRepo.revokeByToken(rawRefreshToken);
-  else if (medecinId) await refreshRepo.revokeAllForMedecin(medecinId);
-};
-
-module.exports = { register, login, getMe, refreshAccessToken, logout };
+module.exports = { register, login, getMe, refreshAccessToken };

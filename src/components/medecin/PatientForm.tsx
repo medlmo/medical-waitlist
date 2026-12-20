@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { CheckCircle2, UserPlus } from 'lucide-react';
-import { patientsApi } from '../../api/patients';
+import type { staffApi } from '../../api/patients';
 
 type PatientFormProps = {
+  addPatient: ReturnType<typeof staffApi>['addPatient'];
   onCreated: () => void;
   onError: (error: unknown) => void;
 };
 
-export default function PatientForm({ onCreated, onError }: PatientFormProps) {
+export default function PatientForm({ addPatient, onCreated, onError }: PatientFormProps) {
   const [formData, setFormData] = useState({ nom: '', prenom: '', age: '', telephone: '', motif: 'premier_contact' });
   const [generatedCode, setGeneratedCode] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -17,7 +18,7 @@ export default function PatientForm({ onCreated, onError }: PatientFormProps) {
     if (saving || !formData.age.trim()) return;
     setSaving(true);
     try {
-      const patient = await patientsApi.addPatient({ ...formData, age: Number(formData.age) });
+      const patient = await addPatient({ ...formData, age: Number(formData.age) });
       setGeneratedCode(patient.code);
       setFormData({ nom: '', prenom: '', age: '', telephone: '', motif: 'premier_contact' });
       onCreated();

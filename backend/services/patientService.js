@@ -52,20 +52,27 @@ const verifyPatient = async (rawPayload) => {
     throw new AppError('Patient non trouvé', 404);
   }
 
-  const [patientsDevant, dureeMoyenne] = patient.statut === 'en_attente'
-    ? await Promise.all([
-        repository.countWaitingBefore(patient.heure_arrivee, cabinetCodeUpper),
-        repository.getAverageConsultationDuration(cabinetCodeUpper),
-      ])
-    : [null, null];
-
+  const estimate = patient.statut === 'en_attente'
+    ? await repository.getWaitingEstimate(patient.id, cabinetCodeUpper)
+    : patient;
+  if (!estimate) throw new AppError('Patient non trouvé', 404);
+  const waiting = estimate.statut === 'en_attente';
   return {
-    statut: patient.statut,
+    statut: estimate.statut,
     cabinet: { nom_cabinet: cabinet.nom_cabinet },
-    position: patientsDevant,
-    tempsAttente: patientsDevant === null ? null : patientsDevant * dureeMoyenne,
+    position: waiting ? estimate.position : null,
+    tempsAttente: waiting ? waitingMinutes(estimate) : null,
   };
 };
+
+function waitingMinutes({ position, moyenne, active, ecoulees }) {
+  const duration = Math.max(1, Number(moyenne ?? 15));
+  if (!active) return Math.ceil(position * duration);
+  // Si la consultation a dépassé la moyenne, sa durée restante est inconnue.
+  if (ecoulees == null || Number(ecoulees) >= duration) return null;
+  const remaining = duration - Math.max(0, Number(ecoulees));
+  return Math.ceil(position * duration + remaining);
+}
 
 const getDailyBilan = async (cabinetCode) => repository.getDailyBilan(cabinetCode);
 

@@ -3,7 +3,22 @@ const medecinService = require('../services/medecinService');
 const { asyncHandler, AppError } = require('../errors');
 const { requireDoctor } = require('../middleware/auth');
 
+const { sessionContext } = require('../middleware/sessionContext');
+const refreshRepo = require('../repositories/refreshTokenRepository');
+
 const router = express.Router();
+
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+function checkContext(req, account) {
+  const expected = req.get('X-Staff-Context');
+  if (expected && account && sessionContext(account) !== expected) {
+    throw new AppError('La session active a changé.', 409);
+  }
+}
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -40,7 +55,8 @@ router.post(
   '/refresh',
   asyncHandler(async (req, res) => {
     const raw = req.cookies?.[REFRESH_COOKIE];
-    const { accessToken } = await medecinService.refreshAccessToken(raw);
+    const { accessToken, account } = await medecinService.refreshAccessToken(raw);
+    checkContext(req, account);
     res.cookie(ACCESS_COOKIE, accessToken, ACCESS_OPTIONS);
     res.json({ success: true });
   })
@@ -50,10 +66,10 @@ router.post(
   '/logout',
   asyncHandler(async (req, res) => {
     const raw = req.cookies?.[REFRESH_COOKIE];
-    const medecinId = req.cookies?.[ACCESS_COOKIE]
-      ? (() => { try { const jwt = require('jsonwebtoken'); return jwt.decode(req.cookies[ACCESS_COOKIE])?.id; } catch { return null; } })()
-      : null;
-    await medecinService.logout(raw, medecinId);
+    if (raw) {
+      checkContext(req, await refreshRepo.findByToken(raw));
+      await refreshRepo.revokeByToken(raw);
+    }
     res.clearCookie(ACCESS_COOKIE, { path: '/' });
     res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
     res.json({ success: true });

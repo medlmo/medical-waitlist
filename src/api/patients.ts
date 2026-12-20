@@ -1,4 +1,5 @@
 import { apiClient } from './http';
+import { notifySession, sessionLock } from './session';
 
 export interface Medecin {
   id: number;
@@ -58,56 +59,63 @@ export interface VerificationResult {
   tempsAttente: number | null;
 }
 
+function context(account: Medecin) {
+  return [account.id, account.cabinet_code, account.role].join(':');
+}
+
 export const authApi = {
-  async login(email: string, password: string): Promise<{ medecin: Medecin }> {
-    const response = await apiClient.post('/auth/login', { email, password });
-    return response.data;
+  login(email: string, password: string): Promise<{ medecin: Medecin }> {
+    return sessionLock('staff', async () => {
+      const response = await apiClient.post('/auth/login', { email, password });
+      notifySession('staff');
+      return response.data;
+    });
   },
 
-  async logout(): Promise<void> {
-    await apiClient.post('/auth/logout');
+  logout(account: Medecin) {
+    return sessionLock('staff', async () => {
+      await apiClient.post('/auth/logout', {}, { headers: { 'X-Staff-Context': context(account) } });
+      notifySession('staff');
+    });
   },
 
-  async getMe(): Promise<Medecin> {
-    const response = await apiClient.get('/auth/me');
-    return response.data.medecin as Medecin;
+  async getMe(signal?: AbortSignal): Promise<Medecin> {
+    const response = await apiClient.get('/auth/me', { signal });
+    return response.data.medecin;
   },
 };
 
+export class SessionChanged extends Error {}
+
+export function staffApi(account: Medecin, signal: AbortSignal) {
+  const expected = context(account);
+  async function request<T>(method: 'get' | 'post' | 'patch', url: string, data?: unknown): Promise<T> {
+    const response = await apiClient.request<T>({
+      method, url, data, signal, headers: { 'X-Staff-Context': expected },
+    });
+    if (signal.aborted || response.headers['x-staff-context'] !== expected) throw new SessionChanged();
+    return response.data;
+  }
+  return {
+    getDashboardData: () => request<DashboardData>('get', '/dashboard'),
+    async addPatient(payload: Pick<Patient, 'nom' | 'prenom' | 'age' | 'telephone' | 'motif'>) {
+      return (await request<{ patient: Patient }>('post', '/patients', payload)).patient;
+    },
+    async callNext() {
+      return (await request<{ patient: Patient }>('post', '/patients/appeler-suivant')).patient;
+    },
+    async updateStatus(id: number, statut: PatientStatus) {
+      return (await request<{ patient: Patient }>('patch', `/patients/${id}/statut`, { statut })).patient;
+    },
+    async getBilan() {
+      return (await request<{ bilan: Bilan }>('get', '/bilan')).bilan;
+    },
+  };
+}
+
 export const patientsApi = {
-  async getDashboardData(): Promise<DashboardData> {
-    const response = await apiClient.get('/dashboard');
-    return response.data as DashboardData;
-  },
-
-  async addPatient(payload: {
-    nom: string;
-    prenom: string;
-    age: number;
-    telephone: string;
-    motif: string;
-  }) {
-    const response = await apiClient.post('/patients', payload);
-    return response.data.patient as Patient;
-  },
-
-  async callNext() {
-    const response = await apiClient.post('/patients/appeler-suivant');
-    return response.data.patient as Patient;
-  },
-
-  async updateStatus(id: number, statut: PatientStatus) {
-    const response = await apiClient.patch(`/patients/${id}/statut`, { statut });
-    return response.data.patient as Patient;
-  },
-
-  async verifyPatient(code: string, telephone: string, cabinet_code: string) {
-    const response = await apiClient.post('/patients/verifier', { code, telephone, cabinet_code });
+  async verifyPatient(code: string, telephone: string, cabinet_code: string, signal?: AbortSignal) {
+    const response = await apiClient.post('/patients/verifier', { code, telephone, cabinet_code }, { signal });
     return response.data as VerificationResult;
-  },
-
-  async getBilan() {
-    const response = await apiClient.get('/bilan');
-    return response.data.bilan as Bilan;
   },
 };
