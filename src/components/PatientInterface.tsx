@@ -189,6 +189,14 @@ export default function PatientInterface() {
         message: "Ce rendez-vous a été annulé par le secrétariat." 
       };
     }
+    if (position === null) {
+      return {
+        icon: <AlertCircle className="w-12 h-12 text-stone-500" />,
+        bg: "bg-stone-50 border-stone-200",
+        title: "Position indisponible",
+        message: "La position dans la file n'est pas disponible pour le moment.",
+      };
+    }
     if (position === 0) {
       return { 
         icon: <Users className="w-12 h-12 text-stone-800" />, 
@@ -282,11 +290,13 @@ export default function PatientInterface() {
               <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm mb-6 space-y-6">
                 <div className="grid grid-cols-2 gap-4 divide-x divide-stone-100">
                   <div className="text-center px-2">
-                    <div className="text-4xl font-bold text-stone-800 tracking-tight">{checkResult.position}</div>
+                    <div className="text-4xl font-bold text-stone-800 tracking-tight">{checkResult.position ?? '—'}</div>
                     <div className="text-sm font-medium text-stone-500 mt-1">devant vous</div>
                   </div>
                   <div className="text-center px-2">
-                    <div className="text-4xl font-bold text-stone-800 tracking-tight">~{checkResult.tempsAttente}</div>
+                    <div className="text-4xl font-bold text-stone-800 tracking-tight">
+                      {checkResult.tempsAttente === null ? '—' : `~${checkResult.tempsAttente}`}
+                    </div>
                     <div className="text-sm font-medium text-stone-500 mt-1">minutes estimées</div>
                   </div>
                 </div>
